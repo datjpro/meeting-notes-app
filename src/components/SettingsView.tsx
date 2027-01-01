@@ -17,8 +17,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { formatApiError, pickImageFile, pickVaultFolder } from "../api";
-import bgSakuraDefault from "../assets/bg-sakura-twilight.png";
-import sidebarChibiDefault from "../assets/sidebar-chibi.png";
+import bgSakuraDefault from "../assets/bg-sakura-twilight.webp";
+import sidebarChibiDefault from "../assets/sidebar-chibi.webp";
 import type {
   ApiKeyStatus,
   AppSettings,

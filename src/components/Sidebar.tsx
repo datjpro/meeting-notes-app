@@ -19,7 +19,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import sidebarChibiArt from "../assets/sidebar-chibi.png";
+import sidebarChibiArt from "../assets/sidebar-chibi.webp";
 import type {
   ApiKeyStatus,
   FolderRecord,

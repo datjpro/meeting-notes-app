@@ -43,7 +43,7 @@ import {
   stopRecording,
   testApiKey,
 } from "./api";
-import bgSakuraTwilight from "./assets/bg-sakura-twilight.png";
+import bgSakuraTwilight from "./assets/bg-sakura-twilight.webp";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { SessionView } from "./components/SessionView";
 import { SettingsView } from "./components/SettingsView";
