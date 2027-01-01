@@ -1,6 +1,6 @@
 [package]
 name = "meeting-notes-app"
-version = "0.1.0"
+version = "0.0.1"
 description = "Ứng dụng desktop Windows 11 ghi âm cuộc họp/bài giảng không cần bot và xuất Markdown bằng Gemini API"
 edition = "2021"
 
