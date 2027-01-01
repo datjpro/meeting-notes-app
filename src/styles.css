@@ -291,3 +291,21 @@
 .rail-scroll::-webkit-scrollbar-thumb {
   background-color: rgba(146, 168, 232, 0.3);
 }
+
+/* KaTeX Math Rendering Tuned to Midnight Navy Ink */
+.katex-inline-wrap {
+  display: inline-block;
+  vertical-align: baseline;
+  margin: 0 0.08em;
+}
+
+.katex {
+  font-size: 1.04em;
+  color: var(--ink-primary);
+}
+
+.katex-display {
+  margin: 0.35em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}

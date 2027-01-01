@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import katex from "katex";
+import "katex/dist/katex.min.css";
 import { Check, ChevronDown, ChevronRight, Code, Copy, FileText } from "lucide-react";
 
 interface MarkdownRendererProps {
@@ -23,9 +25,11 @@ interface TranscriptLineData {
 }
 
 type BlockNode =
-  | { kind: "heading"; level: 1 | 2 | 3 | 4; text: string }
+  | { kind: "heading"; level: 1 | 2 | 3 | 4 | 5 | 6; text: string }
   | { kind: "hr" }
   | { kind: "code"; lang: string; code: string }
+  | { kind: "math_block"; latex: string }
+  | { kind: "table"; headers: string[]; rows: string[][] }
   | {
       kind: "callout";
       calloutType: string;
@@ -38,13 +42,16 @@ type BlockNode =
   | { kind: "transcript_list"; items: TranscriptLineData[] }
   | { kind: "unordered_list"; items: string[] }
   | { kind: "ordered_list"; items: string[] }
-  | { kind: "paragraph"; text: string };
+  | { kind: "paragraph"; lines: string[] };
 
 const CATEGORY_LABELS: Record<string, string> = {
   meeting: "Họp kỹ thuật",
   lecture: "Bài giảng",
   interview: "Phỏng vấn",
 };
+
+const TIMESTAMP_SECTION_RE =
+  /^\[(\d{1,2}:\d{2}(?::\d{2})?\s*[-–—]\s*\d{1,2}:\d{2}(?::\d{2})?)\]\s+(.+)$/;
 
 function stripQuotes(raw: string): string {
   const trimmed = raw.trim();
@@ -55,6 +62,36 @@ function stripQuotes(raw: string): string {
     return trimmed.slice(1, -1);
   }
   return trimmed;
+}
+
+/**
+ * Repairs common accidental JSON control characters inside LaTeX commands
+ * (e.g., `\bar` decoded as `\b` + `ar`, `\text` as `\t` + `ext`, `\frac` as `\f` + `rac`).
+ */
+function repairLatexControlChars(input: string): string {
+  return input
+    .replace(/\u0008([a-zA-Z])/g, "\\b$1")
+    .replace(/\u000c([a-zA-Z])/g, "\\f$1")
+    .replace(
+      /\t(ext|heta|au|imes|o\b|an\b|anh\b|riangle|op\b|ilde|frac|iny|extbf|extit|extrm)/g,
+      "\\t$1",
+    )
+    .replace(/\r(ight|ho|angle|ceil|floor|m\b|ef\b|eal)/g, "\\r$1");
+}
+
+function renderKatexHtml(latex: string, displayMode: boolean): string {
+  const cleaned = repairLatexControlChars(latex.trim());
+  try {
+    return katex.renderToString(cleaned, {
+      displayMode,
+      throwOnError: false,
+      strict: "ignore",
+      trust: false,
+      output: "htmlAndMathml",
+    });
+  } catch {
+    return "";
+  }
 }
 
 function parseFrontmatter(markdown: string): {
@@ -114,7 +151,7 @@ function parseFrontmatter(markdown: string): {
 }
 
 function parseTranscriptLine(line: string): TranscriptLineData | null {
-  const stripped = line.replace(/^\s*[-*]\s+/, "").trim();
+  const stripped = line.replace(/^\s*[-*•]\s+/, "").trim();
 
   // Matches: **[00:05] Bạn:** text   OR   **[01:02:05] Người khác:** text
   const primary = stripped.match(
@@ -141,6 +178,29 @@ function parseTranscriptLine(line: string): TranscriptLineData | null {
   }
 
   return null;
+}
+
+function isTableSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|")) {
+    return false;
+  }
+  const cells = splitTableRow(trimmed);
+  return (
+    cells.length > 0 &&
+    cells.every((cell) => /^:?-{3,}:?$/.test(cell.trim()))
+  );
+}
+
+function splitTableRow(line: string): string[] {
+  let trimmed = line.trim();
+  if (trimmed.startsWith("|")) {
+    trimmed = trimmed.slice(1);
+  }
+  if (trimmed.endsWith("|")) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  return trimmed.split("|").map((c) => c.trim());
 }
 
 function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
@@ -173,6 +233,78 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
       continue;
     }
 
+    // Display Math Block: $$ ... $$ (single-line or multi-line)
+    if (trimmed.startsWith("$$")) {
+      const closingPos = trimmed.indexOf("$$", 2);
+      if (trimmed.length > 4 && closingPos === trimmed.length - 2) {
+        blocks.push({
+          kind: "math_block",
+          latex: trimmed.slice(2, -2).trim(),
+        });
+        i += 1;
+        continue;
+      }
+      if (closingPos === -1) {
+        const mathLines: string[] = [];
+        const firstRest = trimmed.slice(2).trim();
+        if (firstRest.length > 0) {
+          mathLines.push(firstRest);
+        }
+        i += 1;
+        while (i < lines.length) {
+          const cur = (lines[i] ?? "").trim();
+          if (cur.endsWith("$$")) {
+            const beforeEnd = cur.slice(0, -2).trim();
+            if (beforeEnd.length > 0) {
+              mathLines.push(beforeEnd);
+            }
+            i += 1;
+            break;
+          }
+          mathLines.push(lines[i] ?? "");
+          i += 1;
+        }
+        blocks.push({ kind: "math_block", latex: mathLines.join("\n").trim() });
+        continue;
+      }
+    }
+
+    // Display Math Block: \[ ... \] (single-line or multi-line)
+    if (trimmed.startsWith("\\[")) {
+      const closingPos = trimmed.indexOf("\\]", 2);
+      if (trimmed.length > 4 && closingPos === trimmed.length - 2) {
+        blocks.push({
+          kind: "math_block",
+          latex: trimmed.slice(2, -2).trim(),
+        });
+        i += 1;
+        continue;
+      }
+      if (closingPos === -1) {
+        const mathLines: string[] = [];
+        const firstRest = trimmed.slice(2).trim();
+        if (firstRest.length > 0) {
+          mathLines.push(firstRest);
+        }
+        i += 1;
+        while (i < lines.length) {
+          const cur = (lines[i] ?? "").trim();
+          if (cur.endsWith("\\]")) {
+            const beforeEnd = cur.slice(0, -2).trim();
+            if (beforeEnd.length > 0) {
+              mathLines.push(beforeEnd);
+            }
+            i += 1;
+            break;
+          }
+          mathLines.push(lines[i] ?? "");
+          i += 1;
+        }
+        blocks.push({ kind: "math_block", latex: mathLines.join("\n").trim() });
+        continue;
+      }
+    }
+
     // Horizontal rule
     if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
       blocks.push({ kind: "hr" });
@@ -180,20 +312,54 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
       continue;
     }
 
-    // Headings
-    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    // Headings (# to ######)
+    const headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
     if (headingMatch) {
-      const level = Math.min(4, Math.max(1, (headingMatch[1] ?? "#").length)) as
+      const level = Math.min(6, Math.max(1, (headingMatch[1] ?? "#").length)) as
         | 1
         | 2
         | 3
-        | 4;
+        | 4
+        | 5
+        | 6;
       blocks.push({
         kind: "heading",
         level,
         text: (headingMatch[2] ?? "").trim(),
       });
       i += 1;
+      continue;
+    }
+
+    // Standalone timestamp section header: [00:01 - 00:50] Tên chủ đề
+    if (TIMESTAMP_SECTION_RE.test(trimmed)) {
+      blocks.push({
+        kind: "heading",
+        level: 3,
+        text: trimmed,
+      });
+      i += 1;
+      continue;
+    }
+
+    // Markdown Table
+    if (
+      trimmed.includes("|") &&
+      i + 1 < lines.length &&
+      isTableSeparator(lines[i + 1] ?? "")
+    ) {
+      const headers = splitTableRow(trimmed);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length) {
+        const rowLine = (lines[i] ?? "").trim();
+        if (!rowLine || !rowLine.includes("|")) {
+          break;
+        }
+        rows.push(splitTableRow(rowLine));
+        i += 1;
+      }
+      blocks.push({ kind: "table", headers, rows });
       continue;
     }
 
@@ -237,10 +403,10 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
     }
 
     // Task checklist item: - [ ] or - [x]
-    if (/^\s*[-*]\s+\[[ xX]\]\s+/.test(rawLine)) {
+    if (/^\s*[-*•]\s+\[[ xX]\]\s+/.test(rawLine)) {
       const items: { id: string; checked: boolean; text: string }[] = [];
       while (i < lines.length) {
-        const match = (lines[i] ?? "").match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
+        const match = (lines[i] ?? "").match(/^\s*[-*•]\s+\[([ xX])\]\s+(.*)$/);
         if (!match) {
           break;
         }
@@ -270,18 +436,18 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
       continue;
     }
 
-    // Unordered bullet list
-    if (/^\s*[-*]\s+/.test(rawLine)) {
+    // Unordered bullet list (-, *, •)
+    if (/^\s*[-*•]\s+/.test(rawLine)) {
       const items: string[] = [];
       while (i < lines.length) {
         const line = lines[i] ?? "";
         if (
-          /^\s*[-*]\s+\[[ xX]\]\s+/.test(line) ||
+          /^\s*[-*•]\s+\[[ xX]\]\s+/.test(line) ||
           parseTranscriptLine(line) !== null
         ) {
           break;
         }
-        const match = line.match(/^\s*[-*]\s+(.*)$/);
+        const match = line.match(/^\s*[-*•]\s+(.*)$/);
         if (!match) {
           break;
         }
@@ -307,7 +473,7 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
       continue;
     }
 
-    // Paragraph (combine adjacent plain text lines)
+    // Paragraph (preserve distinct lines cleanly instead of mashing notes together)
     const paraLines: string[] = [];
     while (i < lines.length) {
       const candidate = lines[i] ?? "";
@@ -315,12 +481,22 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
       if (
         cTrim.length === 0 ||
         cTrim.startsWith("```") ||
+        (cTrim.startsWith("$$") &&
+          (cTrim.indexOf("$$", 2) === -1 ||
+            (cTrim.length > 4 && cTrim.indexOf("$$", 2) === cTrim.length - 2))) ||
+        (cTrim.startsWith("\\[") &&
+          (cTrim.indexOf("\\]", 2) === -1 ||
+            (cTrim.length > 4 && cTrim.indexOf("\\]", 2) === cTrim.length - 2))) ||
         cTrim.startsWith(">") ||
-        /^#{1,4}\s+/.test(cTrim) ||
+        /^#{1,6}\s+/.test(cTrim) ||
+        TIMESTAMP_SECTION_RE.test(cTrim) ||
         /^(-{3,}|\*{3,}|_{3,})$/.test(cTrim) ||
-        /^\s*[-*]\s+/.test(candidate) ||
+        /^\s*[-*•]\s+/.test(candidate) ||
         /^\s*\d+\.\s+/.test(candidate) ||
-        parseTranscriptLine(candidate) !== null
+        parseTranscriptLine(candidate) !== null ||
+        (cTrim.includes("|") &&
+          i + 1 < lines.length &&
+          isTableSeparator(lines[i + 1] ?? ""))
       ) {
         break;
       }
@@ -328,7 +504,7 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
       i += 1;
     }
     if (paraLines.length > 0) {
-      blocks.push({ kind: "paragraph", text: paraLines.join(" ") });
+      blocks.push({ kind: "paragraph", lines: paraLines });
     } else {
       i += 1;
     }
@@ -337,26 +513,62 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
   return blocks;
 }
 
+function renderInlineMathNode(
+  latex: string,
+  displayMode: boolean,
+  key: string,
+): ReactNode {
+  const html = renderKatexHtml(latex, displayMode);
+  if (!html) {
+    return (
+      <code
+        key={key}
+        className="font-mono-data text-[12.5px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-primary)]"
+      >
+        {latex}
+      </code>
+    );
+  }
+  return (
+    <span
+      key={key}
+      className={displayMode ? "block my-2 overflow-x-auto" : "katex-inline-wrap"}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
 function renderInline(text: string, keySeed: string): ReactNode[] {
+  const repaired = repairLatexControlChars(text);
   const nodes: ReactNode[] = [];
-  // Matches `code`, **bold**, *italic*, [label](https://...), (@Assignee), or [MM:SS] / [MM:SS - MM:SS] timestamps
+
+  // Order matters: math & code spans match BEFORE bold/italic/timestamps so `*`, `_`, `[...]`
+  // inside formulas like `$z^* = a - bi$` or `$|z| = \sqrt{a^2 + b^2}$` are never corrupted.
   const tokenRegex =
-    /(`[^`]+`|\*\*[^*]+\*\*|\*[^*\s][^*]*\*|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\(@[^)]+\)|\[\d{1,2}:\d{2}(?::\d{2})?(?:\s*-\s*\d{1,2}:\d{2}(?::\d{2})?)?\])/g;
+    /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$(?!\s)(?:\\.|[^$\\])+?(?<!\s)\$(?!\d)|`[^`]+`|\*\*(?!\s)(?:(?!\*\*).)+?(?<!\s)\*\*|\*[^*\s][^*]*\*|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|\(@[^)]+\)|\[\d{1,2}:\d{2}(?::\d{2})?(?:\s*[-–—]\s*\d{1,2}:\d{2}(?::\d{2})?)?\])/g;
 
   let lastIndex = 0;
   let tokenIdx = 0;
-  let match: RegExpExecArray | null = tokenRegex.exec(text);
+  let match: RegExpExecArray | null = tokenRegex.exec(repaired);
 
   while (match !== null) {
     if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
+      nodes.push(repaired.slice(lastIndex, match.index).replace(/\\\$/g, "$"));
     }
 
     const token = match[0];
     const key = `${keySeed}-${tokenIdx}`;
     tokenIdx += 1;
 
-    if (token.startsWith("`") && token.endsWith("`")) {
+    if (token.startsWith("$$") && token.endsWith("$$")) {
+      nodes.push(renderInlineMathNode(token.slice(2, -2), true, key));
+    } else if (token.startsWith("\\[") && token.endsWith("\\]")) {
+      nodes.push(renderInlineMathNode(token.slice(2, -2), true, key));
+    } else if (token.startsWith("\\(") && token.endsWith("\\)")) {
+      nodes.push(renderInlineMathNode(token.slice(2, -2), false, key));
+    } else if (token.startsWith("$") && token.endsWith("$") && token.length >= 3) {
+      nodes.push(renderInlineMathNode(token.slice(1, -1), false, key));
+    } else if (token.startsWith("`") && token.endsWith("`")) {
       nodes.push(
         <code
           key={key}
@@ -374,7 +586,7 @@ function renderInline(text: string, keySeed: string): ReactNode[] {
     } else if (token.startsWith("*") && token.endsWith("*")) {
       nodes.push(
         <em key={key} className="italic text-[var(--ink-secondary)]">
-          {token.slice(1, -1)}
+          {renderInline(token.slice(1, -1), `${key}-i`)}
         </em>,
       );
     } else if (token.startsWith("[") && token.includes("](")) {
@@ -411,7 +623,7 @@ function renderInline(text: string, keySeed: string): ReactNode[] {
       nodes.push(
         <span
           key={key}
-          className="font-mono-data text-[12px] font-medium text-[var(--ink-secondary)]"
+          className="font-mono-data text-[12px] font-semibold px-1.5 py-0.5 rounded bg-[#EAF0FF] text-[#2B50B8] mr-1"
         >
           {token}
         </span>,
@@ -421,11 +633,11 @@ function renderInline(text: string, keySeed: string): ReactNode[] {
     }
 
     lastIndex = match.index + token.length;
-    match = tokenRegex.exec(text);
+    match = tokenRegex.exec(repaired);
   }
 
-  if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+  if (lastIndex < repaired.length) {
+    nodes.push(repaired.slice(lastIndex).replace(/\\\$/g, "$"));
   }
 
   return nodes;
@@ -587,7 +799,7 @@ export function MarkdownRenderer({
             return (
               <h3
                 key={key}
-                className="text-[14.5px] font-semibold text-[var(--ink-primary)] mt-5 mb-2"
+                className="text-[14.5px] font-semibold text-[var(--ink-primary)] mt-6 mb-2.5 flex flex-wrap items-center gap-1"
               >
                 {renderInline(block.text, key)}
               </h3>
@@ -605,14 +817,72 @@ export function MarkdownRenderer({
 
         case "hr":
           return (
-            <hr key={key} className="my-6 border-0 border-t border-[var(--border-hairline)]" />
+            <hr
+              key={key}
+              className="my-6 border-0 border-t border-[var(--border-hairline)]"
+            />
+          );
+
+        case "math_block": {
+          const html = renderKatexHtml(block.latex, true);
+          return (
+            <div
+              key={key}
+              className="my-4 px-4 py-3 rounded-xl bg-[#F3F6FF]/85 border border-[#D4DDF5] overflow-x-auto text-center"
+            >
+              {html ? (
+                <div dangerouslySetInnerHTML={{ __html: html }} />
+              ) : (
+                <code className="font-mono-data text-[13px] text-[var(--ink-primary)]">
+                  {block.latex}
+                </code>
+              )}
+            </div>
+          );
+        }
+
+        case "table":
+          return (
+            <div
+              key={key}
+              className="my-4 overflow-x-auto rounded-xl border border-[var(--border-hairline)] bg-white/80"
+            >
+              <table className="w-full border-collapse text-[13.5px]">
+                <thead>
+                  <tr className="bg-[#EEF3FF]/90 border-b border-[var(--border-hairline)]">
+                    {block.headers.map((header, hIdx) => (
+                      <th
+                        key={`${key}-th-${hIdx}`}
+                        className="px-3.5 py-2 text-left font-semibold text-[var(--ink-primary)]"
+                      >
+                        {renderInline(header, `${key}-th-${hIdx}`)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-hairline)]">
+                  {block.rows.map((row, rIdx) => (
+                    <tr key={`${key}-tr-${rIdx}`} className="hover:bg-[#F7F9FF]">
+                      {block.headers.map((_, cIdx) => (
+                        <td
+                          key={`${key}-td-${rIdx}-${cIdx}`}
+                          className="px-3.5 py-2 text-[var(--ink-primary)] align-top"
+                        >
+                          {renderInline(row[cIdx] ?? "", `${key}-td-${rIdx}-${cIdx}`)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           );
 
         case "code":
           return (
             <div
               key={key}
-              className="my-4 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-hairline)] overflow-hidden"
+              className="my-4 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] overflow-hidden"
             >
               {block.lang ? (
                 <div className="px-3.5 py-1 border-b border-[var(--border-hairline)] font-mono-data text-[11px] text-[var(--ink-secondary)]">
@@ -669,7 +939,7 @@ export function MarkdownRenderer({
                       style={{
                         backgroundColor: isChecked
                           ? "var(--accent-primary)"
-                          : "var(--bg-surface)",
+                          : "var(--bg-surface-solid)",
                         borderColor: isChecked
                           ? "var(--accent-primary)"
                           : "var(--border-strong)",
@@ -741,10 +1011,12 @@ export function MarkdownRenderer({
           return (
             <ul
               key={key}
-              className="my-3 pl-5 list-disc space-y-1.5 text-[14px] leading-relaxed text-[var(--ink-primary)] marker:text-[var(--ink-muted)]"
+              className="my-3 pl-5 list-disc space-y-2 text-[14px] leading-relaxed text-[var(--ink-primary)] marker:text-[var(--ink-muted)]"
             >
               {block.items.map((item, uIdx) => (
-                <li key={`${key}-ul-${uIdx}`}>{renderInline(item, `${key}-ul-${uIdx}`)}</li>
+                <li key={`${key}-ul-${uIdx}`}>
+                  {renderInline(item, `${key}-ul-${uIdx}`)}
+                </li>
               ))}
             </ul>
           );
@@ -753,10 +1025,12 @@ export function MarkdownRenderer({
           return (
             <ol
               key={key}
-              className="my-3 pl-5 list-decimal space-y-1.5 text-[14px] leading-relaxed text-[var(--ink-primary)] marker:text-[var(--ink-secondary)] marker:font-mono-data"
+              className="my-3 pl-5 list-decimal space-y-2 text-[14px] leading-relaxed text-[var(--ink-primary)] marker:text-[var(--ink-secondary)] marker:font-mono-data"
             >
               {block.items.map((item, oIdx) => (
-                <li key={`${key}-ol-${oIdx}`}>{renderInline(item, `${key}-ol-${oIdx}`)}</li>
+                <li key={`${key}-ol-${oIdx}`}>
+                  {renderInline(item, `${key}-ol-${oIdx}`)}
+                </li>
               ))}
             </ol>
           );
@@ -765,9 +1039,14 @@ export function MarkdownRenderer({
           return (
             <p
               key={key}
-              className="my-3 text-[14px] leading-[1.68] text-[var(--ink-primary)]"
+              className="my-3 text-[14px] leading-[1.75] text-[var(--ink-primary)] space-y-1.5"
             >
-              {renderInline(block.text, key)}
+              {block.lines.map((line, lineIdx) => (
+                <Fragment key={`${key}-ln-${lineIdx}`}>
+                  {lineIdx > 0 ? <br /> : null}
+                  {renderInline(line, `${key}-ln-${lineIdx}`)}
+                </Fragment>
+              ))}
             </p>
           );
       }
@@ -784,7 +1063,7 @@ export function MarkdownRenderer({
               onClick={() => handleToggleMode("rendered")}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[12px] font-medium transition-colors duration-150 ${
                 activeMode === "rendered"
-                  ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
+                  ? "bg-[var(--bg-surface-solid)] text-[var(--ink-primary)] shadow-xs"
                   : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
@@ -796,7 +1075,7 @@ export function MarkdownRenderer({
               onClick={() => handleToggleMode("raw")}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-[12px] font-medium transition-colors duration-150 ${
                 activeMode === "raw"
-                  ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-xs"
+                  ? "bg-[var(--bg-surface-solid)] text-[var(--ink-primary)] shadow-xs"
                   : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               }`}
             >
@@ -808,7 +1087,7 @@ export function MarkdownRenderer({
           <button
             type="button"
             onClick={() => void handleCopyRaw()}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-strong)] transition-colors duration-150"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-solid)] text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-strong)] transition-colors duration-150"
           >
             {copied ? (
               <>
@@ -826,7 +1105,7 @@ export function MarkdownRenderer({
       ) : null}
 
       {activeMode === "raw" ? (
-        <pre className="w-full p-4 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-hairline)] overflow-x-auto">
+        <pre className="w-full p-4 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] overflow-x-auto">
           <code className="font-mono-data text-[12.5px] leading-relaxed text-[var(--ink-primary)] whitespace-pre-wrap break-words">
             {content}
           </code>

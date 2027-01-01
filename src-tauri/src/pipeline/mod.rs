@@ -638,8 +638,10 @@ fn collect_segment_transcripts(chunks: &[ChunkRecord]) -> Result<StreamTranscrip
         let results: Vec<TranscribedSegment> = serde_json::from_str(raw_result)
             .with_context(|| format!("Invalid result_json in chunk '{}'", chunk.id))?;
 
-        let text_by_id: HashMap<String, String> =
-            results.into_iter().map(|r| (r.id, r.text)).collect();
+        let text_by_id: HashMap<String, String> = results
+            .into_iter()
+            .map(|r| (r.id, gemini::repair_latex_json_escapes(&r.text)))
+            .collect();
 
         for meta in metas {
             let text = text_by_id.get(&meta.id).cloned().unwrap_or_default();

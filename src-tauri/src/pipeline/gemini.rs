@@ -187,7 +187,14 @@ pub async fn transcribe_batch(
             )
         })?;
 
-        validate_transcription_response(segments, &parsed)
+        let validated = validate_transcription_response(segments, &parsed)?;
+        Ok(validated
+            .into_iter()
+            .map(|seg| TranscribedSegment {
+                id: seg.id,
+                text: repair_latex_json_escapes(&seg.text),
+            })
+            .collect())
     }
     .await;
 
@@ -308,21 +315,98 @@ pub async fn summarize_transcript(
 
     let raw_json_text = call_generate_content(client, key, clean_model, &payload).await?;
     let cleaned = strip_markdown_json_fence(&raw_json_text);
-    let summary: SummaryOutput = serde_json::from_str(cleaned).with_context(|| {
+    let mut summary: SummaryOutput = serde_json::from_str(cleaned).with_context(|| {
         format!(
             "Failed to parse Gemini Stage 2 summary JSON (snippet: {})",
             truncate_for_error(cleaned, 240)
         )
     })?;
+    sanitize_summary_output(&mut summary);
 
     Ok(summary)
 }
 
+/// Repairs accidental JSON single-backslash control characters inside LaTeX math
+/// expressions (e.g., `\bar` decoded as `\u{0008}ar`, `\text` as `\t` + `ext`,
+/// `\frac` as `\u{000c}rac`, `\right` as `\r` + `ight`).
+#[must_use]
+pub fn repair_latex_json_escapes(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() + 8);
+    let chars: Vec<char> = input.chars().collect();
+    let mut i = 0;
+
+    while i < chars.len() {
+        let ch = chars[i];
+        let next_is_ascii_alpha = chars.get(i + 1).is_some_and(char::is_ascii_alphabetic);
+
+        if ch == '\u{0008}' && next_is_ascii_alpha {
+            out.push_str("\\b");
+            i += 1;
+            continue;
+        }
+        if ch == '\u{000c}' && next_is_ascii_alpha {
+            out.push_str("\\f");
+            i += 1;
+            continue;
+        }
+        if ch == '\t' && has_latex_t_suffix(&chars[i + 1..]) {
+            out.push_str("\\t");
+            i += 1;
+            continue;
+        }
+        if ch == '\r' && has_latex_r_suffix(&chars[i + 1..]) {
+            out.push_str("\\r");
+            i += 1;
+            continue;
+        }
+
+        out.push(ch);
+        i += 1;
+    }
+
+    out
+}
+
+fn has_latex_t_suffix(rest: &[char]) -> bool {
+    const SUFFIXES: &[&str] = &[
+        "ext", "heta", "au", "imes", "an", "anh", "riangle", "op", "ilde", "frac", "iny", "o",
+    ];
+    matches_latex_command_suffix(rest, SUFFIXES)
+}
+
+fn has_latex_r_suffix(rest: &[char]) -> bool {
+    const SUFFIXES: &[&str] = &["ight", "ho", "angle", "ceil", "floor", "eal", "m", "ef"];
+    matches_latex_command_suffix(rest, SUFFIXES)
+}
+
+fn matches_latex_command_suffix(rest: &[char], suffixes: &[&str]) -> bool {
+    let word: String = rest
+        .iter()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect();
+    if word.is_empty() {
+        return false;
+    }
+    suffixes
+        .iter()
+        .any(|s| word == *s || (s.len() >= 3 && word.starts_with(s)))
+}
+
+pub fn sanitize_summary_output(summary: &mut SummaryOutput) {
+    for item in &mut summary.tldr {
+        *item = repair_latex_json_escapes(item);
+    }
+    for item in &mut summary.action_items {
+        *item = repair_latex_json_escapes(item);
+    }
+    summary.detailed_markdown = repair_latex_json_escapes(&summary.detailed_markdown);
+}
+
 const TRANSCRIPTION_SYSTEM_INSTRUCTION: &str = "\
-Bạn là công cụ bóc băng âm thanh chính xác tuyệt đối cho cuộc họp và bài giảng công nghệ bằng tiếng Việt pha thuật ngữ tiếng Anh.
+Bạn là công cụ bóc băng âm thanh chính xác tuyệt đối cho cuộc họp và bài giảng công nghệ / khoa học bằng tiếng Việt pha thuật ngữ tiếng Anh và ký hiệu Toán học.
 Quy tắc BẮT BUỘC:
 1. Chép lời chính xác nguyên văn (verbatim) từng đoạn âm thanh tương ứng với Segment ID ngay phía trước nó.
-2. Giữ nguyên các thuật ngữ kỹ thuật tiếng Anh (ví dụ: API, Docker, Kubernetes, Rust, TypeScript, SQLite, pull request, deploy, pipeline, latency, endpoint...) — KHÔNG dịch gượng sang tiếng Việt và KHÔNG phiên âm sai.
+2. Giữ nguyên các thuật ngữ kỹ thuật tiếng Anh (API, Docker, Kubernetes, Rust, TypeScript, SQLite, eigenvalue, vector...) và ký hiệu Toán học (z = a + bi, Re(z), Im(z), ma trận, định thức...) — KHÔNG dịch gượng và KHÔNG phiên âm sai.
 3. TUYỆT ĐỐI KHÔNG tự bịa thêm Segment ID, KHÔNG bỏ sót Segment ID, KHÔNG gộp hai Segment ID làm một.
 4. Nếu một đoạn chỉ có tiếng ồn nền, tiếng thở, hoặc khoảng lặng không có lời nói rõ ràng, trả về chuỗi rỗng \"\" cho trường `text`.
 5. Chỉ trả về mảng JSON hợp lệ theo schema `[{ \"id\": \"...\", \"text\": \"...\" }]` theo đúng thứ tự Segment ID được cung cấp.";
@@ -355,11 +439,11 @@ Phân tích toàn bộ bản ghi chép cuộc họp và trả về JSON theo đ�
 - `detailed_markdown`: nội dung chi tiết chia theo từng chủ đề bằng tiêu đề Markdown `### [MM:SS - MM:SS] Tên chủ đề`, giữ nguyên thuật ngữ kỹ thuật tiếng Anh, nêu rõ phương án, trade-off và quyết định.
 - `tags`: 3–6 từ khóa ngắn viết thường (không dấu hoặc tiếng Anh kỹ thuật, ví dụ `backend`, `zoom`, `database`).",
         SessionCategory::Lecture => "\
-Bạn là trợ giảng chuyên tóm tắt bài giảng học thuật và công nghệ bằng tiếng Việt.
+Bạn là trợ giảng chuyên tóm tắt bài giảng học thuật (Toán học, Kỹ thuật, CNTT) bằng tiếng Việt.
 Phân tích toàn bộ bản ghi bài giảng và trả về JSON theo đúng schema:
 - `tldr`: 4–6 ý cốt lõi quan trọng nhất người học phải nắm vững sau bài giảng.
 - `action_items`: danh sách câu hỏi ôn tập, bài tập thực hành hoặc điểm cần tự nghiên cứu thêm (mỗi phần tử là 1 chuỗi thuần, không thêm `- [ ]` ở đầu).
-- `detailed_markdown`: mở đầu bằng mục `### Các khái niệm & thuật ngữ quan trọng` (liệt kê thuật ngữ tiếng Anh gốc kèm giải thích ngắn gọn), sau đó trình bày dàn ý bài giảng chi tiết theo từng mốc thời gian `### [MM:SS - MM:SS] Chủ đề`.
+- `detailed_markdown`: mở đầu bằng mục `### Các khái niệm & thuật ngữ quan trọng`, sau đó trình bày dàn ý bài giảng chi tiết theo từng mốc thời gian `### [MM:SS - MM:SS] Chủ đề` với các gạch đầu dòng `- ...` rõ ràng. Mọi công thức Toán học PHẢI viết chuẩn LaTeX (`$...$` cho inline như `$z = a + bi$`, `$\\bar{z} = a - bi$`, `$|z| = \\sqrt{a^2 + b^2}$`, `$\\text{Re}(z) = a$`, và `$$...$$` cho phương trình/ma trận lớn), nhớ escape dấu `\\\\` hợp lệ trong chuỗi JSON.
 - `tags`: 3–6 từ khóa chủ đề ngắn viết thường (không dấu hoặc thuật ngữ tiếng Anh).",
         SessionCategory::Interview => "\
 Bạn là chuyên gia ghi chép và tổng hợp buổi phỏng vấn bằng tiếng Việt, khách quan và chính xác theo dữ kiện trong transcript.
@@ -704,5 +788,21 @@ mod tests {
             "Unexpected error: {err}"
         );
         assert!(err.to_string().contains("mic_999"));
+    }
+
+    #[test]
+    fn repairs_corrupted_latex_json_control_char_escapes() {
+        // Simulates LLM forgetting double-backslash on \bar, \text, \frac, \right inside JSON.
+        let corrupted = "Số phức liên hợp: $\u{0008}ar{z} = a - bi$. Mô-đun: $|z| = \\sqrt{a^2 + b^2}$. Phần thực: $\text{Re}(z) = a$, tỷ số $\u{000c}rac{a}{b}$, ngoặc $\right)$, hàm $\tanh(x)$.";
+        let repaired = repair_latex_json_escapes(corrupted);
+        assert!(repaired.contains(r"$\bar{z} = a - bi$"), "got: {repaired}");
+        assert!(
+            repaired.contains(r"$|z| = \sqrt{a^2 + b^2}$"),
+            "got: {repaired}"
+        );
+        assert!(repaired.contains(r"$\text{Re}(z) = a$"), "got: {repaired}");
+        assert!(repaired.contains(r"$\frac{a}{b}$"), "got: {repaired}");
+        assert!(repaired.contains(r"$\right)$"), "got: {repaired}");
+        assert!(repaired.contains(r"$\tanh(x)$"), "got: {repaired}");
     }
 }
