@@ -133,6 +133,14 @@ pub struct RecordingStatusEvent {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FolderRecord {
+    pub id: String,
+    pub name: String,
+    pub created_at: String,
+    pub session_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionRecord {
     pub id: String,
     pub title: String,
@@ -146,6 +154,8 @@ pub struct SessionRecord {
     pub total_chunks: i64,
     pub completed_chunks: i64,
     pub failed_chunks: i64,
+    #[serde(default)]
+    pub folder_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,6 +175,8 @@ pub struct SessionDetail {
     pub session: SessionRecord,
     pub chunks: Vec<ChunkRecord>,
     pub markdown_content: Option<String>,
+    #[serde(default)]
+    pub has_audio: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -190,6 +202,18 @@ pub struct MergedUtterance {
     pub text: String,
 }
 
+fn default_glass_opacity() -> u8 {
+    52
+}
+
+fn default_bg_overlay_opacity() -> u8 {
+    8
+}
+
+fn default_keep_full_recording() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub vault_dir: String,
@@ -198,6 +222,22 @@ pub struct AppSettings {
     pub mp3_retention_days: u32,
     pub mic_selection: DeviceSelection,
     pub sys_selection: DeviceSelection,
+    #[serde(default = "default_glass_opacity")]
+    pub glass_opacity: u8,
+    #[serde(default = "default_bg_overlay_opacity")]
+    pub bg_overlay_opacity: u8,
+    #[serde(default)]
+    pub custom_bg_path: Option<String>,
+    #[serde(default)]
+    pub custom_sidebar_path: Option<String>,
+    #[serde(default = "default_keep_full_recording")]
+    pub keep_full_recording: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomThemeImages {
+    pub bg_data_url: Option<String>,
+    pub sidebar_data_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

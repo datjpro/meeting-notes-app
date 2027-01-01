@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use base64::Engine as _;
 use chrono::Local;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -25,8 +26,9 @@ use uuid::Uuid;
 use crate::audio::{list_audio_devices as enumerate_audio_devices, AudioRecorder};
 use crate::db::Database;
 use crate::models::{
-    ApiKeyStatus, AppSettings, AudioDevicesSnapshot, PipelineProgressEvent, RecordingStatusEvent,
-    SessionCategory, SessionDetail, SessionRecord, SessionStatus, SystemDiagnostics,
+    ApiKeyStatus, AppSettings, AudioDevicesSnapshot, CustomThemeImages, FolderRecord,
+    PipelineProgressEvent, RecordingStatusEvent, SessionCategory, SessionDetail, SessionRecord,
+    SessionStatus, SystemDiagnostics,
 };
 
 const TRAY_ID: &str = "main-tray";
@@ -181,6 +183,10 @@ fn show_main_window(app: &AppHandle) {
         let _ = win.show();
         let _ = win.set_focus();
     }
+    let state = app.state::<AppState>();
+    if state.is_recording_active() {
+        let _ = app.emit("recording-status", state.recording_status());
+    }
 }
 
 fn load_session_detail(db: &Database, session_id: &str) -> Result<SessionDetail, String> {
@@ -194,11 +200,17 @@ fn load_session_detail(db: &Database, session_id: &str) -> Result<SessionDetail,
         .as_deref()
         .filter(|p| !p.trim().is_empty())
         .and_then(|p| fs::read_to_string(p).ok());
+    let has_audio = session
+        .audio_dir
+        .as_deref()
+        .filter(|p| !p.trim().is_empty())
+        .is_some_and(|dir| Path::new(dir).join("full.mp3").is_file());
 
     Ok(SessionDetail {
         session,
         chunks,
         markdown_content,
+        has_audio,
     })
 }
 
@@ -216,6 +228,43 @@ fn refresh_tray_status(app: &AppHandle) {
 
 fn emit_sessions_updated(app: &AppHandle, session_id: &str) {
     let _ = app.emit("sessions-updated", session_id.to_string());
+}
+
+fn emit_folders_updated(app: &AppHandle) {
+    let _ = app.emit("folders-updated", ());
+}
+
+fn delete_session_inner(state: &AppState, session_id: &str) -> Result<(), String> {
+    let is_active = state
+        .recording
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|r| r.session_id == session_id))
+        .unwrap_or(false);
+    if is_active {
+        return Err("Không thể xóa phiên đang ghi âm. Hãy dừng ghi trước.".to_string());
+    }
+    if state.is_pipeline_active(session_id) {
+        return Err(
+            "Không thể xóa phiên đang chạy pipeline AI. Vui lòng đợi hoàn tất.".to_string(),
+        );
+    }
+
+    let removed = state
+        .db
+        .delete_session(session_id)
+        .map_err(|e| format!("{e:#}"))?;
+
+    if let Some(record) = removed {
+        if let Some(audio_dir) = record.audio_dir {
+            let path = PathBuf::from(audio_dir);
+            if path.starts_with(&state.sessions_dir) {
+                let _ = fs::remove_dir_all(path);
+            }
+        }
+    }
+
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -735,6 +784,29 @@ fn get_session_detail(
 }
 
 #[tauri::command]
+async fn get_session_audio(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<tauri::ipc::Response, String> {
+    let session = state
+        .db
+        .get_session(&session_id)
+        .map_err(|e| format!("{e:#}"))?
+        .ok_or_else(|| format!("Không tìm thấy phiên '{session_id}'"))?;
+    let audio_dir = session
+        .audio_dir
+        .ok_or_else(|| "Phiên này không có thư mục âm thanh.".to_string())?;
+    let audio_path = PathBuf::from(&audio_dir).join("full.mp3");
+    if !audio_path.starts_with(&state.sessions_dir) || !audio_path.is_file() {
+        return Err("Phiên này chưa có file ghi âm đầy đủ (full.mp3).".to_string());
+    }
+    let bytes = tokio::fs::read(&audio_path)
+        .await
+        .map_err(|e| format!("Không thể đọc file ghi âm: {e}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
 fn rename_session(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -862,37 +934,117 @@ fn delete_session(
     state: State<'_, AppState>,
     session_id: String,
 ) -> Result<(), String> {
-    let is_active = state
-        .recording
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().map(|r| r.session_id == session_id))
-        .unwrap_or(false);
-    if is_active {
-        return Err("Không thể xóa phiên đang ghi âm. Hãy dừng ghi trước.".to_string());
-    }
-    if state.is_pipeline_active(&session_id) {
-        return Err(
-            "Không thể xóa phiên đang chạy pipeline AI. Vui lòng đợi hoàn tất.".to_string(),
-        );
-    }
+    delete_session_inner(&state, &session_id)?;
+    emit_sessions_updated(&app, &session_id);
+    emit_folders_updated(&app);
+    Ok(())
+}
 
-    let removed = state
-        .db
-        .delete_session(&session_id)
-        .map_err(|e| format!("{e:#}"))?;
+#[derive(serde::Serialize)]
+struct BulkDeleteResult {
+    deleted_ids: Vec<String>,
+    skipped_count: usize,
+}
 
-    if let Some(record) = removed {
-        if let Some(audio_dir) = record.audio_dir {
-            let path = PathBuf::from(audio_dir);
-            if path.starts_with(&state.sessions_dir) {
-                let _ = fs::remove_dir_all(path);
-            }
+#[tauri::command]
+fn delete_sessions_bulk(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_ids: Vec<String>,
+) -> Result<BulkDeleteResult, String> {
+    let mut deleted_ids = Vec::new();
+    let mut skipped_count = 0usize;
+
+    for session_id in session_ids {
+        match delete_session_inner(&state, &session_id) {
+            Ok(()) => deleted_ids.push(session_id),
+            Err(_) => skipped_count += 1,
         }
     }
 
-    emit_sessions_updated(&app, &session_id);
+    if !deleted_ids.is_empty() {
+        emit_sessions_updated(&app, "");
+        emit_folders_updated(&app);
+    }
+
+    Ok(BulkDeleteResult {
+        deleted_ids,
+        skipped_count,
+    })
+}
+
+#[tauri::command]
+fn list_folders(state: State<'_, AppState>) -> Result<Vec<FolderRecord>, String> {
+    state.db.list_folders().map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn create_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> Result<FolderRecord, String> {
+    let clean = name.trim();
+    if clean.is_empty() {
+        return Err("Tên nhóm không được để trống.".to_string());
+    }
+    let id = Uuid::new_v4().to_string();
+    let folder = state
+        .db
+        .create_folder(&id, clean)
+        .map_err(|e| format!("{e:#}"))?;
+    emit_folders_updated(&app);
+    Ok(folder)
+}
+
+#[tauri::command]
+fn rename_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    folder_id: String,
+    name: String,
+) -> Result<(), String> {
+    let clean = name.trim();
+    if clean.is_empty() {
+        return Err("Tên nhóm không được để trống.".to_string());
+    }
+    state
+        .db
+        .rename_folder(&folder_id, clean)
+        .map_err(|e| format!("{e:#}"))?;
+    emit_folders_updated(&app);
     Ok(())
+}
+
+#[tauri::command]
+fn delete_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    folder_id: String,
+) -> Result<(), String> {
+    state
+        .db
+        .delete_folder(&folder_id)
+        .map_err(|e| format!("{e:#}"))?;
+    emit_folders_updated(&app);
+    emit_sessions_updated(&app, "");
+    Ok(())
+}
+
+#[tauri::command]
+fn move_sessions_to_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_ids: Vec<String>,
+    folder_id: Option<String>,
+) -> Result<usize, String> {
+    let changed = state
+        .db
+        .move_sessions_to_folder(&session_ids, folder_id.as_deref())
+        .map_err(|e| format!("{e:#}"))?;
+    emit_sessions_updated(&app, "");
+    emit_folders_updated(&app);
+    Ok(changed)
 }
 
 #[tauri::command]
@@ -901,7 +1053,9 @@ fn get_settings(state: State<'_, AppState>) -> AppSettings {
 }
 
 #[tauri::command]
-fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> Result<AppSettings, String> {
+fn save_settings(state: State<'_, AppState>, mut settings: AppSettings) -> Result<AppSettings, String> {
+    settings.glass_opacity = settings.glass_opacity.clamp(30, 92);
+    settings.bg_overlay_opacity = settings.bg_overlay_opacity.clamp(0, 60);
     if !settings.vault_dir.trim().is_empty() {
         let _ = fs::create_dir_all(settings.vault_dir.trim());
     }
@@ -912,6 +1066,150 @@ fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> Result<Ap
         .map_err(|_| "Settings mutex poisoned".to_string())?;
     *guard = settings.clone();
     Ok(settings)
+}
+
+const MAX_THEME_IMAGE_BYTES: u64 = 15 * 1024 * 1024;
+
+fn mime_for_image_ext(ext: &str) -> Option<&'static str> {
+    match ext {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        _ => None,
+    }
+}
+
+fn validate_theme_slot(slot: &str) -> Result<&'static str, String> {
+    match slot {
+        "bg" => Ok("bg"),
+        "sidebar" => Ok("sidebar"),
+        _ => Err("Vị trí ảnh nền không hợp lệ.".to_string()),
+    }
+}
+
+fn read_theme_file_as_data_url(path: &Path) -> Option<String> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let mime = mime_for_image_ext(&ext)?;
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_THEME_IMAGE_BYTES {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Some(format!("data:{mime};base64,{encoded}"))
+}
+
+fn clear_slot_files(theme_dir: &Path, slot: &str) {
+    let Ok(entries) = fs::read_dir(theme_dir) else {
+        return;
+    };
+    let prefix = format!("{slot}.");
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.starts_with(&prefix) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+#[tauri::command]
+fn get_custom_theme_images(state: State<'_, AppState>) -> Result<CustomThemeImages, String> {
+    let snap = state.snapshot_settings();
+    let theme_dir = state.app_data_dir.join("theme");
+
+    let bg_data_url = snap
+        .custom_bg_path
+        .as_deref()
+        .map(PathBuf::from)
+        .filter(|p| p.starts_with(&theme_dir) && p.is_file())
+        .and_then(|p| read_theme_file_as_data_url(&p));
+
+    let sidebar_data_url = snap
+        .custom_sidebar_path
+        .as_deref()
+        .map(PathBuf::from)
+        .filter(|p| p.starts_with(&theme_dir) && p.is_file())
+        .and_then(|p| read_theme_file_as_data_url(&p));
+
+    Ok(CustomThemeImages {
+        bg_data_url,
+        sidebar_data_url,
+    })
+}
+
+#[tauri::command]
+fn set_custom_theme_image(
+    state: State<'_, AppState>,
+    slot: String,
+    source_path: String,
+) -> Result<String, String> {
+    let slot_name = validate_theme_slot(&slot)?;
+    let src = PathBuf::from(source_path.trim());
+    if !src.is_file() {
+        return Err("Không tìm thấy file ảnh đã chọn.".to_string());
+    }
+    let ext = src
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .ok_or_else(|| "File ảnh không có phần mở rộng hợp lệ.".to_string())?;
+    let mime = mime_for_image_ext(&ext)
+        .ok_or_else(|| "Chỉ hỗ trợ định dạng PNG, JPG, JPEG, WEBP hoặc BMP.".to_string())?;
+
+    let meta = fs::metadata(&src).map_err(|e| format!("Không thể đọc file ảnh: {e}"))?;
+    if meta.len() > MAX_THEME_IMAGE_BYTES {
+        return Err("Ảnh quá lớn (tối đa 15 MB). Hãy chọn ảnh nhẹ hơn.".to_string());
+    }
+
+    let theme_dir = state.app_data_dir.join("theme");
+    fs::create_dir_all(&theme_dir)
+        .map_err(|e| format!("Không thể tạo thư mục giao diện: {e}"))?;
+    clear_slot_files(&theme_dir, slot_name);
+
+    let dest = theme_dir.join(format!("{slot_name}.{ext}"));
+    fs::copy(&src, &dest).map_err(|e| format!("Không thể sao chép ảnh nền: {e}"))?;
+
+    let bytes = fs::read(&dest).map_err(|e| format!("Không thể nạp lại ảnh nền: {e}"))?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let data_url = format!("data:{mime};base64,{encoded}");
+
+    let dest_str = dest.to_string_lossy().into_owned();
+    let mut next_settings = state.snapshot_settings();
+    if slot_name == "bg" {
+        next_settings.custom_bg_path = Some(dest_str);
+    } else {
+        next_settings.custom_sidebar_path = Some(dest_str);
+    }
+    settings::save_settings(&state.app_data_dir, &next_settings).map_err(|e| format!("{e:#}"))?;
+    let mut guard = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings mutex poisoned".to_string())?;
+    *guard = next_settings;
+
+    Ok(data_url)
+}
+
+#[tauri::command]
+fn clear_custom_theme_image(state: State<'_, AppState>, slot: String) -> Result<(), String> {
+    let slot_name = validate_theme_slot(&slot)?;
+    let theme_dir = state.app_data_dir.join("theme");
+    clear_slot_files(&theme_dir, slot_name);
+
+    let mut next_settings = state.snapshot_settings();
+    if slot_name == "bg" {
+        next_settings.custom_bg_path = None;
+    } else {
+        next_settings.custom_sidebar_path = None;
+    }
+    settings::save_settings(&state.app_data_dir, &next_settings).map_err(|e| format!("{e:#}"))?;
+    let mut guard = state
+        .settings
+        .lock()
+        .map_err(|_| "Settings mutex poisoned".to_string())?;
+    *guard = next_settings;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1085,14 +1383,24 @@ pub fn run() {
 
             setup_tray(app.handle())?;
 
-            // Periodic 65ms VU meter + clock emitter (active only while recording/paused).
+            // Periodic 100ms VU meter + clock emitter (paused when window is hidden/minimized
+            // to keep WebView2 CPU and integrated GPU usage near zero in the background).
             let emitter_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let mut ticker = tokio::time::interval(Duration::from_millis(65));
+                let mut ticker = tokio::time::interval(Duration::from_millis(100));
                 loop {
                     ticker.tick().await;
                     let state = emitter_handle.state::<AppState>();
-                    if state.is_recording_active() {
+                    if !state.is_recording_active() {
+                        continue;
+                    }
+                    let is_visible = emitter_handle
+                        .get_webview_window("main")
+                        .map(|win| {
+                            win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false)
+                        })
+                        .unwrap_or(false);
+                    if is_visible {
                         let status = state.recording_status();
                         let _ = emitter_handle.emit("recording-status", status);
                     }
@@ -1121,12 +1429,22 @@ pub fn run() {
             import_audio_file,
             list_sessions,
             get_session_detail,
+            get_session_audio,
             rename_session,
             retry_chunk,
             reprocess_session,
             delete_session,
+            delete_sessions_bulk,
+            list_folders,
+            create_folder,
+            rename_folder,
+            delete_folder,
+            move_sessions_to_folder,
             get_settings,
             save_settings,
+            get_custom_theme_images,
+            set_custom_theme_image,
+            clear_custom_theme_image,
             get_api_key_status,
             save_api_key,
             delete_api_key,

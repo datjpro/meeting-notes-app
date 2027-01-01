@@ -516,7 +516,29 @@ pub async fn run_pending_or_retry_chunk(
         None,
     )?;
 
-    // 6. Delete raw `mic.pcm` & `sys.pcm` ONLY now after 100% completion (Invariant #6).
+    // 6. Optional compact playback archive (`full.mp3`, ~14.4 MB/hour) before deleting raw PCMs.
+    if settings.keep_full_recording {
+        if let Some(ref audio_dir_str) = session.audio_dir {
+            let dir_for_encode = PathBuf::from(audio_dir_str);
+            let full_mp3 = dir_for_encode.join("full.mp3");
+            if !full_mp3.is_file() {
+                emit_progress(
+                    &progress_cb,
+                    &session_id,
+                    "archive_audio",
+                    "Đang nén bản ghi âm đầy đủ (full.mp3) để nghe lại...",
+                    total_chunks,
+                    total_chunks,
+                );
+                let _ = tokio::task::spawn_blocking(move || {
+                    ffmpeg::encode_full_recording_mp3(&dir_for_encode, &full_mp3)
+                })
+                .await;
+            }
+        }
+    }
+
+    // 7. Delete raw `mic.pcm` & `sys.pcm` ONLY now after 100% completion (Invariant #6).
     if let Some(ref audio_dir_str) = session.audio_dir {
         markdown::delete_raw_pcm_files(Path::new(audio_dir_str));
     }

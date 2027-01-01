@@ -99,6 +99,12 @@
 ## 5. Cơ sở dữ liệu (SQLite + FTS5)
 
 ```sql
+CREATE TABLE folders (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE sessions (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -108,7 +114,8 @@ CREATE TABLE sessions (
     audio_dir TEXT,
     markdown_path TEXT,
     status TEXT NOT NULL CHECK(status IN ('recording', 'processing', 'completed', 'failed')),
-    error_message TEXT
+    error_message TEXT,
+    folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL
 );
 
 CREATE TABLE chunks (

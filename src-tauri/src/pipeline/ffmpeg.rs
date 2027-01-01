@@ -177,6 +177,88 @@ pub fn import_media_to_sys_pcm(input_path: &Path, out_pcm: &Path) -> Result<i64>
     Ok(duration_sec)
 }
 
+/// Mix non-empty `mic.pcm` and `sys.pcm` (16kHz Mono `s16le`) into a single compact
+/// playback recording `full.mp3` (**16kHz Mono 32kbps**, ~14.4 MB/hour).
+/// Returns `Ok(true)` if an MP3 was created, or `Ok(false)` if both sources are empty.
+pub fn encode_full_recording_mp3(audio_dir: &Path, out_mp3: &Path) -> Result<bool> {
+    let mic_pcm = audio_dir.join("mic.pcm");
+    let sys_pcm = audio_dir.join("sys.pcm");
+
+    let has_mic = std::fs::metadata(&mic_pcm).is_ok_and(|m| m.is_file() && m.len() > 0);
+    let has_sys = std::fs::metadata(&sys_pcm).is_ok_and(|m| m.is_file() && m.len() > 0);
+
+    if !has_mic && !has_sys {
+        return Ok(false);
+    }
+
+    if let Some(parent) = out_mp3.parent() {
+        std::fs::create_dir_all(parent).with_context(|| {
+            format!("Failed creating output MP3 directory: {}", parent.display())
+        })?;
+    }
+
+    let tmp_mp3 = out_mp3.with_extension("mp3.tmp");
+    let mut cmd = new_ffmpeg_command();
+    cmd.arg("-y");
+
+    match (has_mic, has_sys) {
+        (true, true) => {
+            cmd.args(["-f", "s16le", "-ar", "16000", "-ac", "1", "-i"])
+                .arg(&mic_pcm)
+                .args(["-f", "s16le", "-ar", "16000", "-ac", "1", "-i"])
+                .arg(&sys_pcm)
+                .args([
+                    "-filter_complex",
+                    "amix=inputs=2:duration=longest:dropout_transition=0:normalize=0",
+                ]);
+        }
+        (true, false) => {
+            cmd.args(["-f", "s16le", "-ar", "16000", "-ac", "1", "-i"])
+                .arg(&mic_pcm);
+        }
+        (false, true) => {
+            cmd.args(["-f", "s16le", "-ar", "16000", "-ac", "1", "-i"])
+                .arg(&sys_pcm);
+        }
+        (false, false) => return Ok(false),
+    }
+
+    let output = cmd
+        .args([
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-b:a",
+            "32k",
+            "-codec:a",
+            "libmp3lame",
+            "-f",
+            "mp3",
+        ])
+        .arg(&tmp_mp3)
+        .output()
+        .context("Failed to execute FFmpeg while encoding full recording MP3")?;
+
+    if !output.status.success() {
+        let _ = std::fs::remove_file(&tmp_mp3);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(anyhow!(
+            "FFmpeg failed encoding full recording {} (exit {:?}): {}",
+            out_mp3.display(),
+            output.status.code(),
+            stderr.trim()
+        ));
+    }
+
+    if std::fs::rename(&tmp_mp3, out_mp3).is_err() {
+        let _ = std::fs::copy(&tmp_mp3, out_mp3);
+        let _ = std::fs::remove_file(&tmp_mp3);
+    }
+
+    Ok(true)
+}
+
 #[must_use]
 fn pcm_bytes_to_duration_sec(byte_len: u64) -> i64 {
     if byte_len == 0 {

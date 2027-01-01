@@ -15,6 +15,9 @@ const SETTINGS_TMP_FILE_NAME: &str = "settings.json.tmp";
 const SESSION_META_FILE_NAME: &str = "session.meta.json";
 const DEFAULT_GEMINI_MODEL: &str = "gemini-2.5-flash";
 const DEFAULT_MP3_RETENTION_DAYS: u32 = 7;
+const DEFAULT_GLASS_OPACITY: u8 = 52;
+const DEFAULT_BG_OVERLAY_OPACITY: u8 = 8;
+const DEFAULT_KEEP_FULL_RECORDING: bool = true;
 const SECONDS_PER_DAY: u64 = 86_400;
 
 #[derive(Debug, Default, Deserialize)]
@@ -25,6 +28,11 @@ struct PartialAppSettings {
     mp3_retention_days: Option<u32>,
     mic_selection: Option<DeviceSelection>,
     sys_selection: Option<DeviceSelection>,
+    glass_opacity: Option<u8>,
+    bg_overlay_opacity: Option<u8>,
+    custom_bg_path: Option<String>,
+    custom_sidebar_path: Option<String>,
+    keep_full_recording: Option<bool>,
 }
 
 fn default_vault_dir(app_data_dir: &Path) -> String {
@@ -50,6 +58,11 @@ pub fn default_settings(app_data_dir: &Path) -> AppSettings {
         mp3_retention_days: DEFAULT_MP3_RETENTION_DAYS,
         mic_selection: DeviceSelection::SystemDefault,
         sys_selection: DeviceSelection::SystemDefault,
+        glass_opacity: DEFAULT_GLASS_OPACITY,
+        bg_overlay_opacity: DEFAULT_BG_OVERLAY_OPACITY,
+        custom_bg_path: None,
+        custom_sidebar_path: None,
+        keep_full_recording: DEFAULT_KEEP_FULL_RECORDING,
     }
 }
 
@@ -83,6 +96,19 @@ pub fn load_settings(app_data_dir: &Path) -> AppSettings {
             .unwrap_or(defaults.mp3_retention_days),
         mic_selection: parsed.mic_selection.unwrap_or(defaults.mic_selection),
         sys_selection: parsed.sys_selection.unwrap_or(defaults.sys_selection),
+        glass_opacity: parsed
+            .glass_opacity
+            .unwrap_or(defaults.glass_opacity)
+            .clamp(30, 92),
+        bg_overlay_opacity: parsed
+            .bg_overlay_opacity
+            .unwrap_or(defaults.bg_overlay_opacity)
+            .clamp(0, 60),
+        custom_bg_path: parsed.custom_bg_path.filter(|p| !p.trim().is_empty()),
+        custom_sidebar_path: parsed.custom_sidebar_path.filter(|p| !p.trim().is_empty()),
+        keep_full_recording: parsed
+            .keep_full_recording
+            .unwrap_or(defaults.keep_full_recording),
     }
 }
 
@@ -225,6 +251,14 @@ fn delete_expired_mp3s_in_dir(
         if !file_type.is_file() || !has_extension(&path, "mp3") {
             continue;
         }
+        // Preserve full session playback recordings (`full.mp3`); only expire chunk slices.
+        if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("full.mp3"))
+        {
+            continue;
+        }
 
         let expired = delete_immediately
             || entry
@@ -267,6 +301,10 @@ mod tests {
         assert_eq!(settings.mp3_retention_days, 7);
         assert_eq!(settings.mic_selection, DeviceSelection::SystemDefault);
         assert_eq!(settings.sys_selection, DeviceSelection::SystemDefault);
+        assert_eq!(settings.glass_opacity, 52);
+        assert_eq!(settings.bg_overlay_opacity, 8);
+        assert!(settings.custom_bg_path.is_none());
+        assert!(settings.custom_sidebar_path.is_none());
         assert!(!settings.vault_dir.trim().is_empty());
 
         let _ = fs::remove_dir_all(&temp_dir);
@@ -291,6 +329,11 @@ mod tests {
                 device_id: "{spk-1}".to_string(),
                 name: "Headphones".to_string(),
             },
+            glass_opacity: 44,
+            bg_overlay_opacity: 16,
+            custom_bg_path: Some("C:\\theme\\bg.png".to_string()),
+            custom_sidebar_path: Some("C:\\theme\\sidebar.webp".to_string()),
+            keep_full_recording: false,
         };
 
         save_settings(&nested_dir, &custom)?;
@@ -302,6 +345,11 @@ mod tests {
         assert_eq!(loaded.mp3_retention_days, custom.mp3_retention_days);
         assert_eq!(loaded.mic_selection, custom.mic_selection);
         assert_eq!(loaded.sys_selection, custom.sys_selection);
+        assert_eq!(loaded.glass_opacity, 44);
+        assert_eq!(loaded.bg_overlay_opacity, 16);
+        assert_eq!(loaded.custom_bg_path, custom.custom_bg_path);
+        assert_eq!(loaded.custom_sidebar_path, custom.custom_sidebar_path);
+        assert!(!loaded.keep_full_recording);
 
         let _ = fs::remove_dir_all(&temp_dir);
         Ok(())
@@ -335,18 +383,21 @@ mod tests {
             r#"{"status":"completed"}"#,
         )?;
         fs::write(completed_segments.join("mic_001.mp3"), b"mp3-bytes")?;
+        fs::write(completed_dir.join("full.mp3"), b"full-recording")?;
         fs::write(completed_dir.join("notes.md"), b"# Notes")?;
 
         // Retention of 7 days should keep freshly created completed MP3.
         cleanup_expired_mp3s(&sessions_root, 7);
         assert!(completed_segments.join("mic_001.mp3").exists());
+        assert!(completed_dir.join("full.mp3").exists());
 
-        // Retention of 0 days should delete only completed session's MP3s.
+        // Retention of 0 days should delete only completed session's chunk MP3s (never full.mp3).
         cleanup_expired_mp3s(&sessions_root, 0);
         assert!(incomplete_pcm.join("mic.pcm").exists());
         assert!(incomplete_pcm.join("mic_001.mp3").exists());
         assert!(incomplete_meta.join("sys_001.mp3").exists());
         assert!(!completed_segments.join("mic_001.mp3").exists());
+        assert!(completed_dir.join("full.mp3").exists());
         assert!(completed_dir.join("session.meta.json").exists());
         assert!(completed_dir.join("notes.md").exists());
 

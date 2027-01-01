@@ -9,12 +9,18 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::models::{ChunkRecord, SessionRecord};
+use crate::models::{ChunkRecord, FolderRecord, SessionRecord};
 
 const SCHEMA_SQL: &str = r"
 PRAGMA foreign_keys = ON;
 PRAGMA journal_mode = WAL;
 PRAGMA busy_timeout = 5000;
+
+CREATE TABLE IF NOT EXISTS folders (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
 
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY,
@@ -25,7 +31,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     audio_dir TEXT,
     markdown_path TEXT,
     status TEXT NOT NULL CHECK(status IN ('recording', 'processing', 'completed', 'failed')),
-    error_message TEXT
+    error_message TEXT,
+    folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS chunks (
@@ -398,7 +405,8 @@ impl Database {
                          s.error_message,
                          COALESCE(c.total_chunks, 0),
                          COALESCE(c.completed_chunks, 0),
-                         COALESCE(c.failed_chunks, 0)
+                         COALESCE(c.failed_chunks, 0),
+                         s.folder_id
                      FROM sessions_fts
                      INNER JOIN sessions s ON s.id = sessions_fts.session_id
                      LEFT JOIN (
@@ -437,7 +445,8 @@ impl Database {
                          s.error_message,
                          COALESCE(c.total_chunks, 0),
                          COALESCE(c.completed_chunks, 0),
-                         COALESCE(c.failed_chunks, 0)
+                         COALESCE(c.failed_chunks, 0),
+                         s.folder_id
                      FROM sessions s
                      LEFT JOIN (
                          SELECT
@@ -466,6 +475,142 @@ impl Database {
     pub fn get_session(&self, session_id: &str) -> Result<Option<SessionRecord>> {
         let conn = self.lock_conn()?;
         get_session_with_conn(&conn, session_id)
+    }
+
+    /// Lists all custom folders/groups with the number of assigned sessions.
+    pub fn list_folders(&self) -> Result<Vec<FolderRecord>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT
+                     f.id,
+                     f.name,
+                     COALESCE(f.created_at, ''),
+                     COUNT(s.id) AS session_count
+                 FROM folders f
+                 LEFT JOIN sessions s ON s.folder_id = f.id
+                 GROUP BY f.id
+                 ORDER BY LOWER(f.name) ASC, f.created_at ASC",
+            )
+            .context("failed to prepare list_folders query")?;
+
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(FolderRecord {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    created_at: row.get(2)?,
+                    session_count: row.get(3)?,
+                })
+            })
+            .context("failed to query folders")?;
+
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .context("failed to read folder rows")
+    }
+
+    /// Creates a new custom folder/group.
+    pub fn create_folder(&self, id: &str, name: &str) -> Result<FolderRecord> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "INSERT INTO folders (id, name) VALUES (?1, ?2)",
+            params![id, name],
+        )
+        .with_context(|| format!("failed to insert folder '{name}'"))?;
+
+        conn.query_row(
+            "SELECT id, name, COALESCE(created_at, ''), 0 FROM folders WHERE id = ?1",
+            params![id],
+            |row| {
+                Ok(FolderRecord {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    created_at: row.get(2)?,
+                    session_count: row.get(3)?,
+                })
+            },
+        )
+        .with_context(|| format!("failed to load created folder '{id}'"))
+    }
+
+    /// Renames an existing custom folder/group.
+    pub fn rename_folder(&self, id: &str, name: &str) -> Result<()> {
+        let conn = self.lock_conn()?;
+        let updated = conn
+            .execute(
+                "UPDATE folders SET name = ?2 WHERE id = ?1",
+                params![id, name],
+            )
+            .with_context(|| format!("failed to rename folder '{id}'"))?;
+        if updated == 0 {
+            return Err(anyhow!("Không tìm thấy nhóm '{id}'"));
+        }
+        Ok(())
+    }
+
+    /// Deletes a custom folder/group and safely unassigns any sessions inside it (never deletes sessions).
+    pub fn delete_folder(&self, id: &str) -> Result<()> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction()
+            .context("failed to start transaction for delete_folder")?;
+
+        tx.execute(
+            "UPDATE sessions SET folder_id = NULL WHERE folder_id = ?1",
+            params![id],
+        )
+        .with_context(|| format!("failed to unassign sessions from folder '{id}'"))?;
+
+        tx.execute("DELETE FROM folders WHERE id = ?1", params![id])
+            .with_context(|| format!("failed to delete folder '{id}'"))?;
+
+        tx.commit()
+            .context("failed to commit delete_folder transaction")?;
+        Ok(())
+    }
+
+    /// Moves one or more sessions into `folder_id` (or `None` for ungrouped).
+    pub fn move_sessions_to_folder(
+        &self,
+        session_ids: &[String],
+        folder_id: Option<&str>,
+    ) -> Result<usize> {
+        if session_ids.is_empty() {
+            return Ok(0);
+        }
+
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction()
+            .context("failed to start transaction for move_sessions_to_folder")?;
+
+        if let Some(fid) = folder_id {
+            let exists: Option<String> = tx
+                .query_row("SELECT id FROM folders WHERE id = ?1", params![fid], |r| {
+                    r.get(0)
+                })
+                .optional()
+                .with_context(|| format!("failed to verify folder '{fid}'"))?;
+            if exists.is_none() {
+                return Err(anyhow!("Không tìm thấy nhóm đích."));
+            }
+        }
+
+        let mut changed = 0usize;
+        {
+            let mut stmt = tx
+                .prepare("UPDATE sessions SET folder_id = ?2 WHERE id = ?1")
+                .context("failed to prepare move_sessions_to_folder statement")?;
+            for sid in session_ids {
+                changed += stmt
+                    .execute(params![sid, folder_id])
+                    .with_context(|| format!("failed to move session '{sid}'"))?;
+            }
+        }
+
+        tx.commit()
+            .context("failed to commit move_sessions_to_folder transaction")?;
+        Ok(changed)
     }
 
     /// Deletes a session (cascading to `chunks`) and removes its `sessions_fts` entry,
@@ -536,7 +681,41 @@ impl Database {
 
 fn init_schema(conn: &Connection) -> Result<()> {
     conn.execute_batch(SCHEMA_SQL)
-        .context("failed to initialize SQLite schema and FTS5 tables")
+        .context("failed to initialize SQLite schema and FTS5 tables")?;
+
+    // Safe migration for existing databases created before `folder_id` was added.
+    let has_folder_col: bool = {
+        let mut stmt = conn
+            .prepare("PRAGMA table_info(sessions)")
+            .context("failed to inspect sessions table columns")?;
+        let cols = stmt
+            .query_map([], |row| row.get::<_, String>(1))
+            .context("failed to read sessions table info")?;
+        let mut found = false;
+        for col in cols {
+            if col.context("failed to decode column name")? == "folder_id" {
+                found = true;
+                break;
+            }
+        }
+        found
+    };
+
+    if !has_folder_col {
+        conn.execute(
+            "ALTER TABLE sessions ADD COLUMN folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL",
+            [],
+        )
+        .context("failed to migrate sessions table to add folder_id")?;
+    }
+
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_sessions_folder_id ON sessions(folder_id)",
+        [],
+    )
+    .context("failed to create idx_sessions_folder_id")?;
+
+    Ok(())
 }
 
 fn build_fts_prefix_query(raw_query: &str) -> Option<String> {
@@ -567,7 +746,8 @@ fn get_session_with_conn(conn: &Connection, session_id: &str) -> Result<Option<S
              s.error_message,
              COALESCE(c.total_chunks, 0),
              COALESCE(c.completed_chunks, 0),
-             COALESCE(c.failed_chunks, 0)
+             COALESCE(c.failed_chunks, 0),
+             s.folder_id
          FROM sessions s
          LEFT JOIN (
              SELECT
@@ -600,6 +780,7 @@ fn row_to_session(row: &Row<'_>) -> rusqlite::Result<SessionRecord> {
         total_chunks: row.get(9)?,
         completed_chunks: row.get(10)?,
         failed_chunks: row.get(11)?,
+        folder_id: row.get(12)?,
     })
 }
 
@@ -832,6 +1013,71 @@ mod tests {
         assert_eq!(db.list_sessions(Some("dien toan"), None)?.len(), 1);
         assert!(db.list_sessions(Some("tam thoi"), None)?.is_empty());
 
+        Ok(())
+    }
+
+    #[test]
+    fn folder_crud_and_move_sessions_preserves_sessions_on_delete() -> Result<()> {
+        let db = Database::open_in_memory()?;
+        db.create_session("s-1", "Buổi 1", "lecture", 600, None, "completed")?;
+        db.create_session("s-2", "Buổi 2", "meeting", 300, None, "completed")?;
+
+        let folder = db.create_folder("f-math", "Môn Toán")?;
+        assert_eq!(folder.name, "Môn Toán");
+        assert_eq!(folder.session_count, 0);
+
+        let moved = db.move_sessions_to_folder(&["s-1".to_string(), "s-2".to_string()], Some("f-math"))?;
+        assert_eq!(moved, 2);
+
+        let folders = db.list_folders()?;
+        assert_eq!(folders.len(), 1);
+        assert_eq!(folders[0].session_count, 2);
+
+        db.rename_folder("f-math", "Giải tích")?;
+        let renamed = db.list_folders()?;
+        assert_eq!(renamed[0].name, "Giải tích");
+
+        // Move one back to ungrouped.
+        db.move_sessions_to_folder(&["s-2".to_string()], None)?;
+        assert_eq!(db.get_session("s-1")?.unwrap().folder_id.as_deref(), Some("f-math"));
+        assert!(db.get_session("s-2")?.unwrap().folder_id.is_none());
+
+        // Deleting the folder must preserve s-1 and clear its folder_id.
+        db.delete_folder("f-math")?;
+        assert!(db.list_folders()?.is_empty());
+        let s1 = db.get_session("s-1")?.unwrap();
+        assert!(s1.folder_id.is_none());
+
+        Ok(())
+    }
+
+    #[test]
+    fn init_schema_migrates_legacy_sessions_table_without_folder_id() -> Result<()> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(
+            "CREATE TABLE sessions (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                category TEXT DEFAULT 'meeting',
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                duration_sec INTEGER,
+                audio_dir TEXT,
+                markdown_path TEXT,
+                status TEXT NOT NULL,
+                error_message TEXT
+            );
+            INSERT INTO sessions (id, title, status) VALUES ('legacy-1', 'Old Meeting', 'completed');",
+        )?;
+
+        init_schema(&conn)?;
+        let db = Database {
+            conn: Mutex::new(conn),
+        };
+        let legacy = db
+            .get_session("legacy-1")?
+            .ok_or_else(|| anyhow!("missing legacy session"))?;
+        assert_eq!(legacy.title, "Old Meeting");
+        assert!(legacy.folder_id.is_none());
         Ok(())
     }
 }
