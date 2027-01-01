@@ -1,0 +1,177 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #F7F6F2;
+  --bg-rail: #EFECE6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F2EFE9;
+  --bg-hover: #E8E4DC;
+
+  --border-hairline: #DFDCD4;
+  --border-strong: #C9C4B8;
+
+  --ink-primary: #181A1F;
+  --ink-secondary: #555B66;
+  --ink-muted: #767C87;
+  --ink-placeholder: #5D636F;
+
+  --accent-primary: #1E56A0;
+  --accent-primary-hover: #174582;
+  --accent-primary-tint: #EBF2FA;
+  --accent-primary-border: #BDD2EB;
+
+  --accent-record: #C8332B;
+  --accent-record-hover: #A92821;
+  --accent-record-tint: #FCECEB;
+  --accent-record-border: #EBBCB9;
+
+  --accent-success: #1F7A4C;
+  --accent-success-tint: #E9F5EE;
+  --accent-success-border: #B5DEC6;
+
+  --accent-warn: #B4690E;
+  --accent-warn-tint: #FDF4E7;
+  --accent-warn-border: #E8CAA0;
+
+  --shadow-sheet: 0 1px 2px rgba(24, 26, 31, 0.04), 0 4px 12px rgba(24, 26, 31, 0.025);
+  --shadow-toast: 0 6px 20px rgba(24, 26, 31, 0.11), 0 1px 3px rgba(24, 26, 31, 0.06);
+
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    caret-color: var(--accent-primary);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+    color: var(--ink-primary);
+  }
+
+  a {
+    color: var(--accent-primary);
+    text-underline-offset: 3px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--ink-placeholder);
+    opacity: 1;
+  }
+
+  ::selection {
+    background-color: rgba(30, 86, 160, 0.18);
+    color: var(--ink-primary);
+  }
+
+  button:not(:disabled),
+  select:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+}
+
+.font-mono-data {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums-ui {
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-surface {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-sheet);
+}
+
+.toast-surface {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-toast);
+}
+
+@keyframes record-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.32;
+  }
+}
+
+.animate-record-dot {
+  animation: record-dot-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+.animate-skeleton {
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+/* Subtle editorial scrollbars tuned to the warm stone palette */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #CFCBC1 transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #CFCBC1;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #B4AFA3;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
