@@ -375,7 +375,9 @@ fn has_latex_t_suffix(rest: &[char]) -> bool {
 }
 
 fn has_latex_r_suffix(rest: &[char]) -> bool {
-    const SUFFIXES: &[&str] = &["ight", "ho", "angle", "ceil", "floor", "eal", "m", "ef"];
+    const SUFFIXES: &[&str] = &[
+        "ight", "ho", "angle", "ceil", "floor", "eal", "m", "ef", "oot",
+    ];
     matches_latex_command_suffix(rest, SUFFIXES)
 }
 
@@ -792,12 +794,12 @@ mod tests {
 
     #[test]
     fn repairs_corrupted_latex_json_control_char_escapes() {
-        // Simulates LLM forgetting double-backslash on \bar, \text, \frac, \right inside JSON.
-        let corrupted = "Số phức liên hợp: $\u{0008}ar{z} = a - bi$. Mô-đun: $|z| = \\sqrt{a^2 + b^2}$. Phần thực: $\text{Re}(z) = a$, tỷ số $\u{000c}rac{a}{b}$, ngoặc $\right)$, hàm $\tanh(x)$.";
+        // Simulates LLM forgetting double-backslash on \bar, \text, \frac, \right, \root inside JSON.
+        let corrupted = "Số phức liên hợp: $\u{0008}ar{z} = a - bi$. Mô-đun: $|z| = \root{2}{a^2 + b^2}$. Phần thực: $\text{Re}(z) = a$, tỷ số $\u{000c}rac{a}{b}$, ngoặc $\right)$, hàm $\tanh(x)$.";
         let repaired = repair_latex_json_escapes(corrupted);
         assert!(repaired.contains(r"$\bar{z} = a - bi$"), "got: {repaired}");
         assert!(
-            repaired.contains(r"$|z| = \sqrt{a^2 + b^2}$"),
+            repaired.contains(r"$|z| = \root{2}{a^2 + b^2}$"),
             "got: {repaired}"
         );
         assert!(repaired.contains(r"$\text{Re}(z) = a$"), "got: {repaired}");
