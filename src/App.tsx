@@ -20,6 +20,7 @@ import {
   onRecordingStopped,
   onSessionsUpdated,
   openPathInOs,
+  openWindowsMicSettings,
   pauseRecording,
   pickAudioFile,
   renameSession,
@@ -129,6 +130,7 @@ export function App() {
   const [studioBusy, setStudioBusy] = useState<
     "start" | "pause" | "resume" | "stop" | "import" | null
   >(null);
+  const [studioError, setStudioError] = useState<string | null>(null);
   const [fileDragHover, setFileDragHover] = useState(false);
   const [retryingChunkId, setRetryingChunkId] = useState<string | null>(null);
   const [reprocessing, setReprocessing] = useState(false);
@@ -573,6 +575,7 @@ export function App() {
   const handleStartRecording = useCallback(
     async (title: string, category: SessionCategory) => {
       setStudioBusy("start");
+      setStudioError(null);
       try {
         const created = await startRecording(title, category);
         const status = await getRecordingStatus();
@@ -580,13 +583,26 @@ export function App() {
         void fetchSessions(filterRef.current.query, filterRef.current.category, true);
         notify(`Đang ghi âm "${created.title}".`, "success");
       } catch (err) {
-        notify(`Không thể bắt đầu ghi âm: ${formatApiError(err)}`, "error");
+        const msg = formatApiError(err);
+        setStudioError(msg);
+        notify(`Không thể bắt đầu ghi âm: ${msg}`, "error");
       } finally {
         setStudioBusy(null);
       }
     },
     [fetchSessions, notify],
   );
+
+  const handleOpenWindowsMicSettings = useCallback(async () => {
+    try {
+      await openWindowsMicSettings();
+    } catch (err) {
+      notify(
+        `Không thể mở Cài đặt quyền Micro Windows: ${formatApiError(err)}`,
+        "error",
+      );
+    }
+  }, [notify]);
 
   const handlePauseRecording = useCallback(async () => {
     setStudioBusy("pause");
@@ -851,6 +867,7 @@ export function App() {
               settings={settings}
               apiKeyStatus={apiKeyStatus}
               busyAction={studioBusy}
+              startError={studioError}
               fileDragHover={fileDragHover}
               onTitleChange={setStudioTitle}
               onCategoryChange={setStudioCategory}
@@ -861,6 +878,8 @@ export function App() {
               onResumeRecording={handleResumeRecording}
               onStopRecording={handleStopRecording}
               onImportAudioFile={handleImportAudioFile}
+              onDismissStartError={() => setStudioError(null)}
+              onOpenWindowsMicSettings={handleOpenWindowsMicSettings}
               onOpenSettings={() => {
                 setActiveView({ kind: "settings" });
                 void refreshDiagnostics();

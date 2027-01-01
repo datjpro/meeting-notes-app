@@ -17,7 +17,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use windows::core::HSTRING;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+use windows::Win32::Foundation::{E_ACCESSDENIED, RPC_E_CHANGED_MODE};
 use windows::Win32::Media::Audio::{
     eCapture, eConsole, eRender, EDataFlow, IAudioCaptureClient, IAudioClient, IMMDevice,
     IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_BUFFERFLAGS_SILENT,
@@ -551,6 +551,30 @@ fn parse_mix_format(fmt_ptr: *const WAVEFORMATEX) -> Result<(u32, usize, SampleF
     Ok((sample_rate, channels, sample_format))
 }
 
+fn describe_initialize_error(kind: StreamKind, err: &windows::core::Error) -> anyhow::Error {
+    let tag = kind.tag();
+    let code = err.code();
+
+    if code == E_ACCESSDENIED {
+        return match kind {
+            StreamKind::Mic => anyhow!(
+                "Windows đang chặn quyền truy cập Micro (0x80070005). Hãy vào Cài đặt Windows -> Privacy & security -> Microphone, bật cả \"Microphone access\" và \"Let desktop apps access your microphone\" (hoặc kiểm tra phần mềm diệt virus đang chặn ứng dụng)."
+            ),
+            StreamKind::Sys => anyhow!(
+                "Windows từ chối quyền thu âm loa hệ thống (0x80070005). Hãy kiểm tra phần mềm bảo mật/diệt virus có đang chặn WASAPI Loopback hay không."
+            ),
+        };
+    }
+
+    if code == AUDCLNT_E_DEVICE_IN_USE {
+        return anyhow!(
+            "[{tag}] Thiết bị âm thanh đang bị ứng dụng khác chiếm độc quyền (Exclusive Mode, 0x8889000A). Hãy đóng ứng dụng đang giữ thiết bị hoặc tắt Exclusive Mode trong Windows Sound Settings."
+        );
+    }
+
+    anyhow!("[{tag}] IAudioClient::Initialize failed: {err}")
+}
+
 fn open_device(
     enumerator: &IMMDeviceEnumerator,
     kind: StreamKind,
@@ -597,7 +621,7 @@ fn open_device(
     let (sample_rate, channels, sample_format) = parse_mix_format(mix_fmt_ptr)?;
 
     // SAFETY: `mix_fmt_ptr` is valid for the duration of `Initialize`.
-    unsafe {
+    if let Err(err) = unsafe {
         audio_client.Initialize(
             AUDCLNT_SHAREMODE_SHARED,
             kind.stream_flags(),
@@ -606,8 +630,9 @@ fn open_device(
             mix_fmt_ptr,
             None,
         )
+    } {
+        return Err(describe_initialize_error(kind, &err));
     }
-    .with_context(|| format!("[{tag}] IAudioClient::Initialize failed"))?;
 
     // SAFETY: `audio_client` is initialized; requesting its capture client service.
     let capture_client: IAudioCaptureClient = unsafe { audio_client.GetService() }
@@ -784,7 +809,14 @@ fn run_stream_worker(
         }
     }
 
-    result.with_context(|| format!("[{tag}] stream worker failed"))
+    result.map_err(|err| {
+        let msg = format!("{err:#}");
+        if msg.starts_with(&format!("[{tag}]")) || msg.starts_with("Windows ") {
+            err
+        } else {
+            err.context(format!("[{tag}] stream worker failed"))
+        }
+    })
 }
 
 fn run_stream_with_com(
@@ -1207,6 +1239,7 @@ impl AudioRecorder {
             let sys_res = sys_handle
                 .join()
                 .map_err(|_| anyhow!("[sys] worker thread panicked during startup"))?;
+            let _ = fs::remove_dir_all(&audio_dir);
             return match (mic_res, sys_res) {
                 (Err(mic_err), Ok(_)) => Err(mic_err),
                 (Ok(_), Err(sys_err)) => Err(sys_err),
@@ -1450,5 +1483,33 @@ impl Drop for AudioRecorder {
                 let _ = h.join();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn describe_initialize_error_explains_mic_access_denied() {
+        let err = windows::core::Error::from(E_ACCESSDENIED);
+        let msg = describe_initialize_error(StreamKind::Mic, &err).to_string();
+        assert!(msg.contains("0x80070005"), "got: {msg}");
+        assert!(
+            msg.contains("Let desktop apps access your microphone"),
+            "got: {msg}"
+        );
+
+        let sys_msg = describe_initialize_error(StreamKind::Sys, &err).to_string();
+        assert!(sys_msg.contains("0x80070005"), "got: {sys_msg}");
+        assert!(sys_msg.contains("Loopback"), "got: {sys_msg}");
+    }
+
+    #[test]
+    fn describe_initialize_error_explains_exclusive_device_in_use() {
+        let err = windows::core::Error::from(AUDCLNT_E_DEVICE_IN_USE);
+        let msg = describe_initialize_error(StreamKind::Mic, &err).to_string();
+        assert!(msg.contains("0x8889000A"), "got: {msg}");
+        assert!(msg.contains("Exclusive Mode"), "got: {msg}");
     }
 }

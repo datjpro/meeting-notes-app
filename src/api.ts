@@ -221,6 +221,11 @@ export async function openPathInOs(path: string): Promise<void> {
   return invoke<void>("open_path_in_os", { path });
 }
 
+export async function openWindowsMicSettings(): Promise<void> {
+  assertTauriRuntime();
+  return invoke<void>("open_windows_mic_settings");
+}
+
 export async function pickAudioFile(): Promise<string | null> {
   assertTauriRuntime();
   const selected = await open({

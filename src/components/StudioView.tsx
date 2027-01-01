@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   CloudUpload,
+  ExternalLink,
   Folder,
   FolderOpen,
   Info,
@@ -19,6 +20,7 @@ import {
   SlidersHorizontal,
   Square,
   Volume2,
+  X,
 } from "lucide-react";
 import { VuMeter } from "./VuMeter";
 import type {
@@ -40,6 +42,7 @@ interface StudioViewProps {
   settings: AppSettings | null;
   apiKeyStatus: ApiKeyStatus;
   busyAction: "start" | "pause" | "resume" | "stop" | "import" | null;
+  startError: string | null;
   fileDragHover: boolean;
   onTitleChange: (title: string) => void;
   onCategoryChange: (category: SessionCategory) => void;
@@ -53,6 +56,8 @@ interface StudioViewProps {
   onResumeRecording: () => Promise<void>;
   onStopRecording: () => Promise<void>;
   onImportAudioFile: (title: string, category: SessionCategory) => Promise<void>;
+  onDismissStartError: () => void;
+  onOpenWindowsMicSettings: () => Promise<void>;
   onOpenSettings: () => void;
 }
 
@@ -149,6 +154,7 @@ export function StudioView({
   settings,
   apiKeyStatus,
   busyAction,
+  startError,
   fileDragHover,
   onTitleChange,
   onCategoryChange,
@@ -159,6 +165,8 @@ export function StudioView({
   onResumeRecording,
   onStopRecording,
   onImportAudioFile,
+  onDismissStartError,
+  onOpenWindowsMicSettings,
   onOpenSettings,
 }: StudioViewProps) {
   const [noticeExpanded, setNoticeExpanded] = useState(false);
@@ -359,6 +367,56 @@ export function StudioView({
             />
           </div>
         </section>
+
+        {/* Actionable Recording Startup Error Card (e.g. Windows Microphone Privacy 0x80070005) */}
+        {startError ? (
+          <section
+            role="alert"
+            className="rounded-2xl border px-5 py-3.5 bg-[#FFF4F6]/92 backdrop-blur-md border-[#F2B5C0] shadow-xs flex flex-wrap items-start justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <AlertTriangle
+                className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent-record)]"
+                strokeWidth={2}
+              />
+              <div className="space-y-1.5 text-[12.5px] min-w-0">
+                <p className="font-semibold text-[var(--accent-record)]">
+                  Không thể bắt đầu ghi âm WASAPI
+                </p>
+                <p className="text-[var(--ink-primary)] leading-relaxed break-words">
+                  {startError}
+                </p>
+                {/0x80070005|Access is denied|quyền truy cập Micro/i.test(
+                  startError,
+                ) ? (
+                  <div className="pt-1 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void onOpenWindowsMicSettings()}
+                      className="h-8 px-3 rounded-lg bg-[var(--accent-record)] hover:bg-[var(--accent-record-hover)] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors duration-150"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" strokeWidth={2} />
+                      Mở Cài đặt quyền Micro Windows
+                    </button>
+                    <span className="text-[11.5px] text-[var(--ink-secondary)]">
+                      Bật cả <strong>Microphone access</strong> và{" "}
+                      <strong>Let desktop apps access your microphone</strong>.
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onDismissStartError}
+              aria-label="Đóng thông báo lỗi"
+              className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-white/70 transition-colors duration-150 shrink-0"
+            >
+              <X className="w-4 h-4" strokeWidth={1.85} />
+            </button>
+          </section>
+        ) : null}
 
         {/* Card 2: Session Title, Stage 2 Preset, and Windows WASAPI Devices */}
         <section

@@ -970,6 +970,13 @@ fn open_path_in_os(app: AppHandle, path: String) -> Result<(), String> {
         .map_err(|e| format!("Không thể mở tệp/thư mục: {e}"))
 }
 
+#[tauri::command]
+fn open_windows_mic_settings(app: AppHandle) -> Result<(), String> {
+    app.opener()
+        .open_url("ms-settings:privacy-microphone", None::<&str>)
+        .map_err(|e| format!("Không thể mở Cài đặt quyền Micro của Windows: {e}"))
+}
+
 fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     let show_item = MenuItem::with_id(app, "show", "Mở Sổ Họp AI", true, None::<&str>)?;
     let pause_item = MenuItem::with_id(
@@ -1126,6 +1133,7 @@ pub fn run() {
             test_api_key,
             get_diagnostics,
             open_path_in_os,
+            open_windows_mic_settings,
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {
