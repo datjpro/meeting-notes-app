@@ -738,3 +738,54 @@ fn emit_progress(
         total_chunks,
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Timelike;
+
+    #[test]
+    fn parse_session_local_time_accepts_sqlite_utc_and_rfc3339() {
+        let dt_sqlite = parse_session_local_time("2027-01-01 07:30:00");
+        assert_eq!(dt_sqlite.with_timezone(&Utc).hour(), 7);
+        assert_eq!(dt_sqlite.with_timezone(&Utc).minute(), 30);
+
+        let dt_rfc = parse_session_local_time("2027-01-01T14:15:00+07:00");
+        assert_eq!(dt_rfc.with_timezone(&Utc).hour(), 7);
+        assert_eq!(dt_rfc.with_timezone(&Utc).minute(), 15);
+    }
+
+    #[tokio::test]
+    async fn write_markdown_to_vault_creates_and_overwrites_safely() -> Result<()> {
+        let temp_root =
+            std::env::temp_dir().join(format!("meeting-notes-md-write-{}", uuid::Uuid::new_v4()));
+        let now = Local::now();
+
+        let first_path = write_markdown_to_vault(
+            &temp_root,
+            None,
+            &now,
+            "Họp Dự Án",
+            "sess-123456",
+            "# Bản 1\n",
+        )
+        .await?;
+        assert_eq!(tokio::fs::read_to_string(&first_path).await?, "# Bản 1\n");
+
+        // Reprocess overwrite on existing path must succeed cleanly on Windows.
+        let second_path = write_markdown_to_vault(
+            &temp_root,
+            first_path.to_str(),
+            &now,
+            "Họp Dự Án",
+            "sess-123456",
+            "# Bản 2\n",
+        )
+        .await?;
+        assert_eq!(second_path, first_path);
+        assert_eq!(tokio::fs::read_to_string(&second_path).await?, "# Bản 2\n");
+
+        let _ = tokio::fs::remove_dir_all(&temp_root).await;
+        Ok(())
+    }
+}

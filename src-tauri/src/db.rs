@@ -802,4 +802,36 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn update_session_title_refreshes_fts_while_preserving_body() -> Result<()> {
+        let db = Database::open_in_memory()?;
+        db.create_session(
+            "sess-rename",
+            "Cuộc họp tạm thời",
+            "meeting",
+            900,
+            None,
+            "completed",
+        )?;
+        db.upsert_session_fts(
+            "sess-rename",
+            "Cuộc họp tạm thời",
+            "Thảo luận kiến trúc điện toán đám mây",
+        )?;
+
+        db.update_session_title("sess-rename", "Đánh giá Sprint 12")?;
+
+        let updated = db
+            .get_session("sess-rename")?
+            .ok_or_else(|| anyhow!("missing sess-rename"))?;
+        assert_eq!(updated.title, "Đánh giá Sprint 12");
+
+        // New normalized title matches (`đ` -> `d`), body still matches, old title no longer matches.
+        assert_eq!(db.list_sessions(Some("danh gia sprint"), None)?.len(), 1);
+        assert_eq!(db.list_sessions(Some("dien toan"), None)?.len(), 1);
+        assert!(db.list_sessions(Some("tam thoi"), None)?.is_empty());
+
+        Ok(())
+    }
 }

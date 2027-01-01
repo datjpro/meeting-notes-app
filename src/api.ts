@@ -141,6 +141,14 @@ export async function getSessionDetail(sessionId: string): Promise<SessionDetail
   return invoke<SessionDetail>("get_session_detail", { sessionId });
 }
 
+export async function renameSession(
+  sessionId: string,
+  title: string,
+): Promise<SessionDetail> {
+  assertTauriRuntime();
+  return invoke<SessionDetail>("rename_session", { sessionId, title });
+}
+
 export async function retryChunk(
   sessionId: string,
   chunkId: string,
@@ -303,6 +311,19 @@ export function onSessionsUpdated(
     ["sessions-updated", "sessions_updated"],
     (payload) => {
       handler(typeof payload === "string" ? payload : undefined);
+    },
+  );
+}
+
+export function onRecordingStopped(
+  handler: (sessionId: string) => void,
+): Promise<UnlistenFn> {
+  return listenAliases<unknown>(
+    ["recording-stopped", "recording_stopped"],
+    (payload) => {
+      if (typeof payload === "string" && payload.trim().length > 0) {
+        handler(payload);
+      }
     },
   );
 }

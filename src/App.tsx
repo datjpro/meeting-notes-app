@@ -16,10 +16,12 @@ import {
   listSessions,
   onPipelineProgress,
   onRecordingStatus,
+  onRecordingStopped,
   onSessionsUpdated,
   openPathInOs,
   pauseRecording,
   pickAudioFile,
+  renameSession,
   reprocessSession,
   resumeRecording,
   retryChunk,
@@ -372,6 +374,25 @@ export function App() {
         } else {
           unlistenSessions();
         }
+        const unlistenStopped = await onRecordingStopped((stoppedSessionId) => {
+          if (!active) {
+            return;
+          }
+          setRecordingStatus(IDLE_RECORDING_STATUS);
+          setStudioTitle("");
+          setActiveView({ kind: "session", sessionId: stoppedSessionId });
+          void fetchSessions(
+            filterRef.current.query,
+            filterRef.current.category,
+            true,
+          );
+          void fetchSessionDetail(stoppedSessionId, true);
+        });
+        if (active) {
+          unlisteners.push(unlistenStopped);
+        } else {
+          unlistenStopped();
+        }
       } catch {
         // Ignore subscription errors outside Tauri runtime
       }
@@ -535,6 +556,21 @@ export function App() {
   );
 
   // Session actions
+  const handleRenameSession = useCallback(
+    async (sessionId: string, newTitle: string) => {
+      try {
+        const updated = await renameSession(sessionId, newTitle);
+        setSelectedDetail(updated);
+        void fetchSessions(filterRef.current.query, filterRef.current.category, true);
+        notify("Đã cập nhật tiêu đề phiên.", "success");
+      } catch (err) {
+        notify(`Không thể đổi tên phiên: ${formatApiError(err)}`, "error");
+        throw err;
+      }
+    },
+    [fetchSessions, notify],
+  );
+
   const handleRetryChunk = useCallback(
     async (sessionId: string, chunkId: string) => {
       setRetryingChunkId(chunkId);
@@ -732,6 +768,7 @@ export function App() {
               retryingChunkId={retryingChunkId}
               reprocessing={reprocessing}
               deleting={deleting}
+              onRenameSession={handleRenameSession}
               onRetryChunk={handleRetryChunk}
               onReprocessSession={handleReprocessSession}
               onDeleteSession={handleDeleteSession}

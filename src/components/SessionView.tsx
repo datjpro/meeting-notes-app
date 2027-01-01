@@ -15,8 +15,10 @@ import {
   FolderOpen,
   Loader2,
   Mic,
+  Pencil,
   RotateCcw,
   Trash2,
+  X,
 } from "lucide-react";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import type {
@@ -35,6 +37,7 @@ interface SessionViewProps {
   retryingChunkId: string | null;
   reprocessing: boolean;
   deleting: boolean;
+  onRenameSession: (sessionId: string, newTitle: string) => Promise<void>;
   onRetryChunk: (sessionId: string, chunkId: string) => Promise<void>;
   onReprocessSession: (sessionId: string) => Promise<void>;
   onDeleteSession: (sessionId: string) => Promise<void>;
@@ -199,6 +202,7 @@ export function SessionView({
   retryingChunkId,
   reprocessing,
   deleting,
+  onRenameSession,
   onRetryChunk,
   onReprocessSession,
   onDeleteSession,
@@ -212,6 +216,9 @@ export function SessionView({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [chunksExpanded, setChunksExpanded] = useState(false);
   const [selectedChunkId, setSelectedChunkId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [savingTitle, setSavingTitle] = useState(false);
 
   const sessionId = detail?.session.id ?? null;
 
@@ -219,6 +226,8 @@ export function SessionView({
     setConfirmDelete(false);
     setViewMode("rendered");
     setSelectedChunkId(null);
+    setEditingTitle(false);
+    setTitleDraft("");
   }, [sessionId]);
 
   const sortedChunks = useMemo(() => {
@@ -351,6 +360,34 @@ export function SessionView({
     }
   };
 
+  const handleStartRename = () => {
+    setTitleDraft(session.title || "");
+    setEditingTitle(true);
+  };
+
+  const handleCancelRename = () => {
+    setEditingTitle(false);
+    setTitleDraft("");
+  };
+
+  const handleSaveRename = async () => {
+    const trimmed = titleDraft.trim();
+    if (!trimmed) {
+      return;
+    }
+    if (trimmed === session.title) {
+      setEditingTitle(false);
+      return;
+    }
+    setSavingTitle(true);
+    try {
+      await onRenameSession(session.id, trimmed);
+      setEditingTitle(false);
+    } finally {
+      setSavingTitle(false);
+    }
+  };
+
   const selectedChunk =
     selectedChunkId !== null
       ? sortedChunks.find((c) => c.id === selectedChunkId) ?? null
@@ -363,9 +400,64 @@ export function SessionView({
         <div className="max-w-[880px] mx-auto space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1 space-y-1.5">
-              <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)] leading-snug break-words">
-                {session.title || "Phiên chưa đặt tên"}
-              </h1>
+              {editingTitle ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={titleDraft}
+                    disabled={savingTitle}
+                    autoFocus
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        void handleSaveRename();
+                      } else if (e.key === "Escape") {
+                        handleCancelRename();
+                      }
+                    }}
+                    aria-label="Sửa tiêu đề phiên"
+                    className="flex-1 min-w-[220px] h-9 px-3 rounded-md bg-[var(--bg-surface)] border border-[var(--accent-primary)] text-[16px] font-semibold text-[var(--ink-primary)]"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingTitle || titleDraft.trim().length === 0}
+                    onClick={() => void handleSaveRename()}
+                    className="h-9 px-3 rounded-md text-[12.5px] font-medium text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] inline-flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-45"
+                  >
+                    {savingTitle ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />
+                    ) : (
+                      <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                    )}
+                    Lưu
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingTitle}
+                    onClick={handleCancelRename}
+                    aria-label="Hủy đổi tên"
+                    className="h-9 px-2.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[12.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] inline-flex items-center gap-1 transition-colors duration-150"
+                  >
+                    <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    Hủy
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-start gap-2 group">
+                  <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)] leading-snug break-words">
+                    {session.title || "Phiên chưa đặt tên"}
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={handleStartRename}
+                    title="Đổi tên phiên"
+                    aria-label="Đổi tên phiên"
+                    className="mt-1 p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-rail)] transition-colors duration-150 shrink-0"
+                  >
+                    <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  </button>
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--ink-secondary)]">
                 <span
                   className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-medium border"

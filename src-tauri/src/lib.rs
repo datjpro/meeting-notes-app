@@ -52,6 +52,7 @@ struct AppState {
 }
 
 struct PipelineLockGuard {
+    app: AppHandle,
     active: Arc<Mutex<HashSet<String>>>,
     session_id: String,
 }
@@ -63,6 +64,8 @@ impl Drop for PipelineLockGuard {
             Err(poisoned) => poisoned.into_inner(),
         };
         guard.remove(&self.session_id);
+        drop(guard);
+        refresh_tray_status(&self.app);
     }
 }
 
@@ -75,7 +78,11 @@ impl Drop for RecordingStartGuard<'_> {
 }
 
 impl AppState {
-    fn try_acquire_pipeline(&self, session_id: &str) -> Result<PipelineLockGuard, String> {
+    fn try_acquire_pipeline(
+        &self,
+        app: &AppHandle,
+        session_id: &str,
+    ) -> Result<PipelineLockGuard, String> {
         let mut guard = match self.active_pipelines.lock() {
             Ok(g) => g,
             Err(poisoned) => poisoned.into_inner(),
@@ -83,7 +90,10 @@ impl AppState {
         if !guard.insert(session_id.to_string()) {
             return Err("Phiên này đang được xử lý AI, vui lòng đợi hoàn tất.".to_string());
         }
+        drop(guard);
+        refresh_tray_status(app);
         Ok(PipelineLockGuard {
+            app: app.clone(),
             active: Arc::clone(&self.active_pipelines),
             session_id: session_id.to_string(),
         })
@@ -95,6 +105,14 @@ impl AppState {
             Err(poisoned) => poisoned.into_inner(),
         };
         guard.contains(session_id)
+    }
+
+    fn has_any_active_pipeline(&self) -> bool {
+        let guard = match self.active_pipelines.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        !guard.is_empty()
     }
 
     fn snapshot_settings(&self) -> AppSettings {
@@ -147,6 +165,7 @@ fn update_tray_appearance(app: &AppHandle, state: &str) {
     let (icon_bytes, tooltip) = match state {
         "recording" => (TRAY_ICON_RECORDING_PNG, "Sổ Họp AI — Đang ghi âm"),
         "paused" => (TRAY_ICON_RECORDING_PNG, "Sổ Họp AI — Đã tạm dừng ghi"),
+        "processing" => (TRAY_ICON_IDLE_PNG, "Sổ Họp AI — Đang xử lý AI"),
         _ => (TRAY_ICON_IDLE_PNG, "Sổ Họp AI — Sẵn sàng"),
     };
 
@@ -181,6 +200,18 @@ fn load_session_detail(db: &Database, session_id: &str) -> Result<SessionDetail,
         chunks,
         markdown_content,
     })
+}
+
+fn refresh_tray_status(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let rec = state.recording_status();
+    if rec.state == "recording" || rec.state == "paused" {
+        update_tray_appearance(app, &rec.state);
+    } else if state.has_any_active_pipeline() {
+        update_tray_appearance(app, "processing");
+    } else {
+        update_tray_appearance(app, "idle");
+    }
 }
 
 fn emit_sessions_updated(app: &AppHandle, session_id: &str) {
@@ -354,7 +385,7 @@ fn finalize_stopped_recording(
     let _ = app.emit("recording-status", idle_recording_status());
 
     if run_pipeline {
-        let pipeline_guard = state.try_acquire_pipeline(&session_id)?;
+        let pipeline_guard = state.try_acquire_pipeline(app, &session_id)?;
         state
             .db
             .update_session_status(
@@ -367,6 +398,7 @@ fn finalize_stopped_recording(
             .map_err(|e| format!("{e:#}"))?;
 
         emit_sessions_updated(app, &session_id);
+        let _ = app.emit("recording-stopped", session_id.clone());
 
         let settings_snapshot = state.snapshot_settings();
         spawn_prepare_pipeline_task(
@@ -665,7 +697,7 @@ async fn import_audio_file(
 
     emit_sessions_updated(&app, &session_id);
 
-    let pipeline_guard = state.try_acquire_pipeline(&session_id)?;
+    let pipeline_guard = state.try_acquire_pipeline(&app, &session_id)?;
     let settings_snapshot = state.snapshot_settings();
     spawn_prepare_pipeline_task(
         app,
@@ -703,13 +735,41 @@ fn get_session_detail(
 }
 
 #[tauri::command]
+fn rename_session(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: String,
+    title: String,
+) -> Result<SessionDetail, String> {
+    let clean_title = title.trim();
+    if clean_title.is_empty() {
+        return Err("Tiêu đề phiên không được để trống.".to_string());
+    }
+
+    state
+        .db
+        .update_session_title(&session_id, clean_title)
+        .map_err(|e| format!("{e:#}"))?;
+
+    if let Ok(mut guard) = state.recording.lock() {
+        if let Some(active) = guard.as_mut().filter(|r| r.session_id == session_id) {
+            active.title = clean_title.to_string();
+            active.recorder.set_title(clean_title.to_string());
+        }
+    }
+
+    emit_sessions_updated(&app, &session_id);
+    load_session_detail(&state.db, &session_id)
+}
+
+#[tauri::command]
 fn retry_chunk(
     app: AppHandle,
     state: State<'_, AppState>,
     session_id: String,
     chunk_id: String,
 ) -> Result<SessionDetail, String> {
-    let pipeline_guard = state.try_acquire_pipeline(&session_id)?;
+    let pipeline_guard = state.try_acquire_pipeline(&app, &session_id)?;
     let settings_snapshot = state.snapshot_settings();
     state
         .db
@@ -741,7 +801,7 @@ fn reprocess_session(
     state: State<'_, AppState>,
     session_id: String,
 ) -> Result<SessionDetail, String> {
-    let pipeline_guard = state.try_acquire_pipeline(&session_id)?;
+    let pipeline_guard = state.try_acquire_pipeline(&app, &session_id)?;
     let session = state
         .db
         .get_session(&session_id)
@@ -842,6 +902,9 @@ fn get_settings(state: State<'_, AppState>) -> AppSettings {
 
 #[tauri::command]
 fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> Result<AppSettings, String> {
+    if !settings.vault_dir.trim().is_empty() {
+        let _ = fs::create_dir_all(settings.vault_dir.trim());
+    }
     settings::save_settings(&state.app_data_dir, &settings).map_err(|e| format!("{e:#}"))?;
     let mut guard = state
         .settings
@@ -988,6 +1051,9 @@ pub fn run() {
 
             let _ = fs::create_dir_all(&sessions_dir);
             let loaded_settings = settings::load_settings(&app_data_dir);
+            if !loaded_settings.vault_dir.trim().is_empty() {
+                let _ = fs::create_dir_all(loaded_settings.vault_dir.trim());
+            }
             let db = Arc::new(Database::open(&db_path).map_err(|e| {
                 std::io::Error::other(format!("Failed opening SQLite database: {e:#}"))
             })?);
@@ -1031,8 +1097,8 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.app_handle().state::<AppState>();
-                if state.is_recording_active() {
-                    // Minimize to System Tray instead of aborting an active recording.
+                if state.is_recording_active() || state.has_any_active_pipeline() {
+                    // Minimize to System Tray instead of aborting an active recording or AI pipeline.
                     api.prevent_close();
                     let _ = window.hide();
                 }
@@ -1048,6 +1114,7 @@ pub fn run() {
             import_audio_file,
             list_sessions,
             get_session_detail,
+            rename_session,
             retry_chunk,
             reprocess_session,
             delete_session,
