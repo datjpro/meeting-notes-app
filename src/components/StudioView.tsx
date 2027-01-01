@@ -22,7 +22,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { VuMeter } from "./VuMeter";
+import { VuMeter, type SubscribeVuLevels } from "./VuMeter";
 import type {
   ApiKeyStatus,
   AppSettings,
@@ -37,6 +37,7 @@ interface StudioViewProps {
   title: string;
   category: SessionCategory;
   recordingStatus: RecordingStatusEvent;
+  subscribeVuLevels: SubscribeVuLevels;
   devices: AudioDevicesSnapshot;
   devicesLoading: boolean;
   settings: AppSettings | null;
@@ -149,6 +150,7 @@ export function StudioView({
   title,
   category,
   recordingStatus,
+  subscribeVuLevels,
   devices,
   devicesLoading,
   settings,
@@ -223,25 +225,53 @@ export function StudioView({
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-[940px] mx-auto px-6 py-4 space-y-3.5">
+      <div className="max-w-[960px] mx-auto px-5 py-3.5 space-y-3">
         {/* Card 1: Live Recording Deck + Segmented VU Meters */}
         <section
           aria-label="Bảng điều khiển ghi âm"
           className="relative glass-panel rounded-2xl overflow-hidden"
           style={
             isRecording
-              ? { borderColor: "rgba(235, 92, 114, 0.7)" }
+              ? { borderColor: "rgba(235, 92, 114, 0.78)" }
               : undefined
           }
         >
+          {/* Subtle Static East Asian Cloud & Sakura Petals Motif (zero CPU overhead) */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 360 110"
+            fill="none"
+            className="pointer-events-none absolute top-0 right-0 w-[340px] h-[104px] z-0 opacity-85"
+          >
+            <path
+              d="M90 18 H230 C240 18, 244 26, 236 32 C228 38, 200 36, 188 36 H132"
+              stroke="#C2CEEE"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              opacity="0.7"
+            />
+            <path
+              d="M150 42 H295 C304 42, 308 50, 300 56 C292 61, 270 59, 258 59 H205"
+              stroke="#CBD6F2"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              opacity="0.6"
+            />
+            <ellipse cx="290" cy="20" rx="10" ry="5.5" transform="rotate(-18 290 20)" fill="#F9B8D2" opacity="0.48" />
+            <ellipse cx="326" cy="36" rx="8" ry="4.5" transform="rotate(28 326 36)" fill="#F8B0CE" opacity="0.42" />
+            <ellipse cx="248" cy="26" rx="6" ry="3.2" transform="rotate(-36 248 26)" fill="#FCD0E2" opacity="0.55" />
+            <ellipse cx="342" cy="14" rx="7" ry="4" transform="rotate(15 342 14)" fill="#F7A9C8" opacity="0.38" />
+            <ellipse cx="192" cy="70" rx="6.5" ry="3.5" transform="rotate(22 192 70)" fill="#FBC6DC" opacity="0.38" />
+          </svg>
+
           {/* Top Row: Mic Orb + Big Clock + Primary Coral Record CTA */}
-          <div className="relative px-6 py-4 flex flex-wrap items-center justify-between gap-5">
+          <div className="relative z-10 px-6 py-3.5 flex flex-wrap items-center justify-between gap-5">
             <div className="flex items-center gap-4 min-w-0">
               <div
                 aria-hidden="true"
-                className={`w-13 h-13 rounded-full flex items-center justify-center shrink-0 transition-all duration-200 ${
+                className={`w-13 h-13 rounded-full flex items-center justify-center shrink-0 transition-colors duration-200 ${
                   isRecording
-                    ? "mic-orb-recording animate-record-dot"
+                    ? "mic-orb-recording"
                     : isPaused
                       ? "mic-orb-paused"
                       : "mic-orb-idle"
@@ -252,7 +282,7 @@ export function StudioView({
 
               <div className="min-w-0">
                 <div
-                  className="tabular-nums-ui text-[34px] leading-none font-bold tracking-[0.01em] text-[var(--ink-primary)]"
+                  className="tabular-nums-ui text-[35px] leading-none font-bold tracking-[0.015em] text-[var(--ink-primary)]"
                   style={{ fontFamily: "var(--font-display)" }}
                   aria-live="off"
                 >
@@ -344,11 +374,11 @@ export function StudioView({
           </div>
 
           {/* Dual VU Meter Row */}
-          <div className="px-6 py-3.5 border-t border-[#CFD9F4]/80 bg-[#F5F8FF]/55 grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="relative z-10 px-6 py-3 border-t border-white/65 bg-white/24 grid grid-cols-1 md:grid-cols-2 gap-6">
             <VuMeter
               label="Micro (Bạn)"
               channel="mic"
-              level={recordingStatus.mic_level}
+              subscribeLevels={subscribeVuLevels}
               active={isLive}
               paused={isPaused}
               warning={recordingStatus.mic_warning}
@@ -358,7 +388,7 @@ export function StudioView({
             <VuMeter
               label="Loa hệ thống (Người khác)"
               channel="sys"
-              level={recordingStatus.sys_level}
+              subscribeLevels={subscribeVuLevels}
               active={isLive}
               paused={isPaused}
               warning={recordingStatus.sys_warning}
@@ -372,7 +402,7 @@ export function StudioView({
         {startError ? (
           <section
             role="alert"
-            className="rounded-2xl border px-5 py-3.5 bg-[#FFF4F6]/92 backdrop-blur-md border-[#F2B5C0] shadow-xs flex flex-wrap items-start justify-between gap-3"
+            className="rounded-2xl border px-5 py-3.5 bg-[#FFF4F6]/96 border-[#F2B5C0] shadow-xs flex flex-wrap items-start justify-between gap-3"
           >
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
               <AlertTriangle
@@ -421,7 +451,7 @@ export function StudioView({
         {/* Card 2: Session Title, Stage 2 Preset, and Windows WASAPI Devices */}
         <section
           aria-label="Thông tin phiên và cấu hình thiết bị"
-          className="glass-panel rounded-2xl px-6 py-4 space-y-4"
+          className="glass-panel rounded-2xl px-6 py-3.5 space-y-3.5"
         >
           {/* Session Title */}
           <div className="space-y-2">
@@ -442,7 +472,7 @@ export function StudioView({
               disabled={isLive}
               onChange={(e) => onTitleChange(e.target.value)}
               placeholder="Ví dụ: Họp kiến trúc Backend Sprint 12 (để trống sẽ tự đặt theo giờ)"
-              className="w-full h-10 px-3.5 rounded-xl bg-white/80 border border-[#C5D1F0] text-[13.5px] text-[var(--ink-primary)] hover:border-[#9FB4E8] focus:bg-white focus:border-[var(--accent-primary)] disabled:bg-[#EEF2FC]/70 disabled:text-[var(--ink-secondary)] transition-colors duration-150"
+              className="w-full h-10 px-3.5 rounded-xl bg-white/62 border border-white/80 text-[13.5px] text-[var(--ink-primary)] hover:border-[#9FB4E8] focus:bg-white/90 focus:border-[var(--accent-primary)] disabled:bg-[#EEF2FC]/55 disabled:text-[var(--ink-secondary)] transition-colors duration-150"
             />
           </div>
 
@@ -467,10 +497,10 @@ export function StudioView({
                     aria-checked={selected}
                     disabled={isLive}
                     onClick={() => onCategoryChange(option.id)}
-                    className={`relative text-left px-4 py-3 rounded-xl border transition-all duration-150 disabled:opacity-65 ${
+                    className={`relative text-left px-4 py-2.5 rounded-xl border transition-colors duration-150 disabled:opacity-65 ${
                       selected
-                        ? "bg-[#EEF3FF]/95 border-[#4A76E8] ring-1 ring-[#4A76E8]/25 shadow-xs"
-                        : "bg-white/65 border-[#CCD6F1] hover:bg-white/90 hover:border-[#A8BBE9]"
+                        ? "bg-gradient-to-br from-[#F4F7FF]/84 to-[#E5EEFF]/72 border-[#4B79F4] ring-1 ring-[#4B79F4]/25 shadow-[0_6px_16px_rgba(67,112,234,0.14)]"
+                        : "bg-white/38 border-white/75 hover:bg-white/64 hover:border-[#A4B9EA]"
                     }`}
                   >
                     {selected ? (
@@ -588,7 +618,7 @@ export function StudioView({
                     disabled={isLive || devicesLoading}
                     value={selectionToSelectValue(micSelection)}
                     onChange={(e) => handleDeviceChange("mic", e.target.value)}
-                    className="w-full h-10 pl-9 pr-8 rounded-xl appearance-none bg-white/80 border border-[#C5D1F0] text-[12.5px] font-medium text-[var(--ink-primary)] hover:border-[#9FB4E8] focus:bg-white focus:border-[var(--accent-primary)] disabled:bg-[#EEF2FC]/70 disabled:text-[var(--ink-secondary)] transition-colors duration-150"
+                    className="w-full h-10 pl-9 pr-8 rounded-xl appearance-none bg-white/62 border border-white/80 text-[12.5px] font-medium text-[var(--ink-primary)] hover:border-[#9FB4E8] focus:bg-white/90 focus:border-[var(--accent-primary)] disabled:bg-[#EEF2FC]/55 disabled:text-[var(--ink-secondary)] transition-colors duration-150"
                   >
                     <option value={SYSTEM_DEFAULT_VALUE}>
                       System Default — Tự chuyển khi cắm/rút
@@ -660,7 +690,7 @@ export function StudioView({
                     disabled={isLive || devicesLoading}
                     value={selectionToSelectValue(sysSelection)}
                     onChange={(e) => handleDeviceChange("sys", e.target.value)}
-                    className="w-full h-10 pl-9 pr-8 rounded-xl appearance-none bg-white/80 border border-[#C5D1F0] text-[12.5px] font-medium text-[var(--ink-primary)] hover:border-[#9FB4E8] focus:bg-white focus:border-[var(--accent-primary)] disabled:bg-[#EEF2FC]/70 disabled:text-[var(--ink-secondary)] transition-colors duration-150"
+                    className="w-full h-10 pl-9 pr-8 rounded-xl appearance-none bg-white/62 border border-white/80 text-[12.5px] font-medium text-[var(--ink-primary)] hover:border-[#9FB4E8] focus:bg-white/90 focus:border-[var(--accent-primary)] disabled:bg-[#EEF2FC]/55 disabled:text-[var(--ink-secondary)] transition-colors duration-150"
                   >
                     <option value={SYSTEM_DEFAULT_VALUE}>
                       System Default — Tự chuyển khi cắm/rút
@@ -701,8 +731,8 @@ export function StudioView({
         {/* Card 3: Quick Import Existing Audio/Lecture File (Click or Drag & Drop) */}
         <section
           aria-label="Nhập file bài giảng hoặc ghi âm có sẵn"
-          className={`glass-panel rounded-2xl px-5 py-3.5 transition-all duration-150 ${
-            fileDragHover ? "ring-2 ring-[#4370EA] bg-white/95" : ""
+          className={`glass-panel rounded-2xl px-5 py-3 transition-colors duration-150 ${
+            fileDragHover ? "ring-2 ring-[#4370EA] bg-white/92" : ""
           }`}
         >
           <div className="flex flex-wrap items-center gap-4">
@@ -711,15 +741,15 @@ export function StudioView({
               disabled={isLive || busyAction !== null}
               onClick={() => void onImportAudioFile(title.trim(), category)}
               aria-label="Chọn file âm thanh hoặc kéo thả file vào đây"
-              className={`w-[144px] h-[74px] rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-1 shrink-0 transition-colors duration-150 disabled:opacity-55 ${
+              className={`w-[152px] h-[70px] rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1 shrink-0 transition-colors duration-150 disabled:opacity-55 ${
                 fileDragHover
-                  ? "border-[#4370EA] bg-[#E3ECFF]"
-                  : "border-[#A9BCEE] bg-[#EEF3FF]/70 hover:bg-[#E6EEFF] hover:border-[#7E9EEB]"
+                  ? "border-[#4370EA] bg-[#DFE9FF]/80"
+                  : "border-[#9FB6F0]/85 bg-gradient-to-br from-[#F1F5FF]/65 to-[#E0EAFF]/45 hover:from-[#E9F0FF]/82 hover:to-[#D8E5FF]/68 hover:border-[#6D92EE]"
               }`}
             >
               <CloudUpload
-                className="w-7 h-7 text-[#5A85F2]"
-                strokeWidth={1.75}
+                className="w-8 h-8 text-[#5A87F5]"
+                strokeWidth={1.7}
               />
               {fileDragHover ? (
                 <span className="text-[11px] font-semibold text-[#2A53C7]">
@@ -766,8 +796,8 @@ export function StudioView({
           </div>
         </section>
 
-        {/* Compact Transparency & API Key Status Bar (SPEC.md requirement, unobtrusive) */}
-        <footer className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 rounded-xl bg-white/65 backdrop-blur-md border border-white/75 text-[12px] text-[var(--ink-secondary)]">
+        {/* Slim Transparency & API Key Status Strip (SPEC.md requirement, keeps canvas airy) */}
+        <footer className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl glass-panel text-[11.5px] text-[var(--ink-secondary)]">
           <div className="flex items-start gap-2 min-w-0 flex-1">
             <Info
               className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--accent-primary)]"

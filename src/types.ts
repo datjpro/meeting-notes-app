@@ -30,6 +30,18 @@ export interface RecordingStatusEvent {
   sys_reconnects: number;
 }
 
+export interface FolderRecord {
+  id: string;
+  name: string;
+  created_at: string;
+  session_count: number;
+}
+
+export interface BulkDeleteResult {
+  deleted_ids: string[];
+  skipped_count: number;
+}
+
 export interface SessionRecord {
   id: string;
   title: string;
@@ -43,6 +55,7 @@ export interface SessionRecord {
   total_chunks: number;
   completed_chunks: number;
   failed_chunks: number;
+  folder_id: string | null;
 }
 
 export interface ChunkRecord {
@@ -60,6 +73,12 @@ export interface SessionDetail {
   session: SessionRecord;
   chunks: ChunkRecord[];
   markdown_content: string | null;
+  has_audio: boolean;
+}
+
+export interface CustomThemeImages {
+  bg_data_url: string | null;
+  sidebar_data_url: string | null;
 }
 
 export interface AppSettings {
@@ -69,6 +88,11 @@ export interface AppSettings {
   mp3_retention_days: number;
   mic_selection: DeviceSelection;
   sys_selection: DeviceSelection;
+  glass_opacity: number;
+  bg_overlay_opacity: number;
+  custom_bg_path: string | null;
+  custom_sidebar_path: string | null;
+  keep_full_recording: boolean;
 }
 
 export interface ApiKeyStatus {

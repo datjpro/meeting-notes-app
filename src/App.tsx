@@ -1,11 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 import {
   IDLE_RECORDING_STATUS,
+  clearCustomThemeImage,
+  createFolder,
   deleteApiKey,
+  deleteFolder,
   deleteSession,
+  deleteSessionsBulk,
   formatApiError,
   getApiKeyStatus,
+  getCustomThemeImages,
   getDiagnostics,
   getRecordingStatus,
   getSessionDetail,
@@ -13,7 +18,10 @@ import {
   importAudioFile,
   isTauriRuntime,
   listAudioDevices,
+  listFolders,
   listSessions,
+  moveSessionsToFolder,
+  onFoldersUpdated,
   onNativeFileDrop,
   onPipelineProgress,
   onRecordingStatus,
@@ -23,26 +31,31 @@ import {
   openWindowsMicSettings,
   pauseRecording,
   pickAudioFile,
+  renameFolder,
   renameSession,
   reprocessSession,
   resumeRecording,
   retryChunk,
   saveApiKey,
   saveSettings,
+  setCustomThemeImage,
   startRecording,
   stopRecording,
   testApiKey,
 } from "./api";
 import bgSakuraTwilight from "./assets/bg-sakura-twilight.png";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { SessionView } from "./components/SessionView";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar, type CategoryFilter } from "./components/Sidebar";
 import { StudioView } from "./components/StudioView";
+import type { SubscribeVuLevels, VuLevels } from "./components/VuMeter";
 import type {
   ApiKeyStatus,
   AppSettings,
   AudioDevicesSnapshot,
   DeviceSelection,
+  FolderRecord,
   PipelineProgressEvent,
   RecordingStatusEvent,
   SessionCategory,
@@ -93,9 +106,32 @@ function titleFromFilePath(filePath: string): string {
   return cleaned || "Bài giảng nhập sẵn";
 }
 
+function dataUrlToObjectUrl(dataUrl: string | null): string | null {
+  if (!dataUrl || !dataUrl.startsWith("data:")) {
+    return dataUrl;
+  }
+  const commaIdx = dataUrl.indexOf(",");
+  if (commaIdx < 0) {
+    return null;
+  }
+  try {
+    const header = dataUrl.slice(5, commaIdx);
+    const mime = header.split(";")[0] || "image/png";
+    const binary = window.atob(dataUrl.slice(commaIdx + 1));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return URL.createObjectURL(new Blob([bytes], { type: mime }));
+  } catch {
+    return null;
+  }
+}
+
 export function App() {
   const [activeView, setActiveView] = useState<ActiveView>({ kind: "studio" });
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
+  const [folders, setFolders] = useState<FolderRecord[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -118,6 +154,10 @@ export function App() {
   const [devicesLoading, setDevicesLoading] = useState(false);
 
   const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [customBgUrl, setCustomBgUrl] = useState<string | null>(null);
+  const [customSidebarUrl, setCustomSidebarUrl] = useState<string | null>(null);
+  const [glassOpacityPreview, setGlassOpacityPreview] = useState<number>(52);
+  const [bgOverlayPreview, setBgOverlayPreview] = useState<number>(8);
   const [apiKeyStatus, setApiKeyStatus] = useState<ApiKeyStatus>({
     configured: false,
     masked_hint: null,
@@ -140,6 +180,8 @@ export function App() {
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const toastCounterRef = useRef<number>(1);
+  const detailReqSeqRef = useRef<number>(0);
+  const vuListenersRef = useRef<Set<(levels: VuLevels) => void>>(new Set());
   const activeViewRef = useRef<ActiveView>(activeView);
   const selectedDetailIdRef = useRef<string | null>(null);
   const sessionsRef = useRef<SessionRecord[]>(sessions);
@@ -172,6 +214,13 @@ export function App() {
 
   const inTauri = isTauriRuntime();
 
+  const subscribeVuLevels = useCallback<SubscribeVuLevels>((listener) => {
+    vuListenersRef.current.add(listener);
+    return () => {
+      vuListenersRef.current.delete(listener);
+    };
+  }, []);
+
   const notify = useCallback((message: string, tone: ToastTone = "info") => {
     const id = toastCounterRef.current;
     toastCounterRef.current += 1;
@@ -183,6 +232,15 @@ export function App() {
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const fetchFolders = useCallback(async () => {
+    try {
+      const list = await listFolders();
+      setFolders(list);
+    } catch {
+      // Non-blocking fallback
+    }
   }, []);
 
   const fetchSessions = useCallback(
@@ -211,25 +269,28 @@ export function App() {
 
   const fetchSessionDetail = useCallback(
     async (sessionId: string, silent = false) => {
+      const seq = detailReqSeqRef.current + 1;
+      detailReqSeqRef.current = seq;
       if (!silent) {
         setDetailLoading(true);
       }
       try {
         const detail = await getSessionDetail(sessionId);
-        // Only apply if this session is still the selected one
+        // Only apply if this is still the latest request for the selected session.
         if (
+          detailReqSeqRef.current === seq &&
           activeViewRef.current.kind === "session" &&
           activeViewRef.current.sessionId === sessionId
         ) {
           setSelectedDetail(detail);
         }
       } catch (err) {
-        if (!silent) {
+        if (!silent && detailReqSeqRef.current === seq) {
           notify(`Không thể đọc chi tiết phiên: ${formatApiError(err)}`, "error");
           setSelectedDetail(null);
         }
       } finally {
-        if (!silent) {
+        if (!silent && detailReqSeqRef.current === seq) {
           setDetailLoading(false);
         }
       }
@@ -285,13 +346,15 @@ export function App() {
     let cancelled = false;
 
     const bootstrap = async () => {
-      const [statusRes, settingsRes, keyRes, diagRes, devRes] =
+      const [statusRes, settingsRes, keyRes, diagRes, devRes, foldersRes, themeRes] =
         await Promise.allSettled([
           getRecordingStatus(),
           getSettings(),
           getApiKeyStatus(),
           getDiagnostics(),
           listAudioDevices(),
+          listFolders(),
+          getCustomThemeImages(),
         ]);
 
       if (cancelled) {
@@ -303,6 +366,8 @@ export function App() {
       }
       if (settingsRes.status === "fulfilled") {
         setSettings(settingsRes.value);
+        setGlassOpacityPreview(settingsRes.value.glass_opacity ?? 52);
+        setBgOverlayPreview(settingsRes.value.bg_overlay_opacity ?? 8);
       }
       if (keyRes.status === "fulfilled") {
         setApiKeyStatus(keyRes.value);
@@ -312,6 +377,13 @@ export function App() {
       }
       if (devRes.status === "fulfilled") {
         setDevices(devRes.value);
+      }
+      if (foldersRes.status === "fulfilled") {
+        setFolders(foldersRes.value);
+      }
+      if (themeRes.status === "fulfilled") {
+        setCustomBgUrl(dataUrlToObjectUrl(themeRes.value.bg_data_url));
+        setCustomSidebarUrl(dataUrlToObjectUrl(themeRes.value.sidebar_data_url));
       }
     };
 
@@ -347,7 +419,30 @@ export function App() {
           if (!active) {
             return;
           }
-          setRecordingStatus(event);
+          // Push 10 Hz VU meter levels directly to lightweight DOM listeners.
+          const vuPayload: VuLevels = {
+            mic: event.mic_level,
+            sys: event.sys_level,
+          };
+          for (const listener of vuListenersRef.current) {
+            listener(vuPayload);
+          }
+
+          // Only trigger React state updates when discrete fields or whole seconds change (1 Hz).
+          setRecordingStatus((prev) => {
+            if (
+              prev.state === event.state &&
+              prev.session_id === event.session_id &&
+              Math.floor(prev.elapsed_secs) === Math.floor(event.elapsed_secs) &&
+              prev.mic_warning === event.mic_warning &&
+              prev.sys_warning === event.sys_warning &&
+              prev.mic_reconnects === event.mic_reconnects &&
+              prev.sys_reconnects === event.sys_reconnects
+            ) {
+              return prev;
+            }
+            return event;
+          });
         });
         if (active) {
           unlisteners.push(unlistenRec);
@@ -416,6 +511,18 @@ export function App() {
           unlisteners.push(unlistenSessions);
         } else {
           unlistenSessions();
+        }
+
+        const unlistenFolders = await onFoldersUpdated(() => {
+          if (!active) {
+            return;
+          }
+          void fetchFolders();
+        });
+        if (active) {
+          unlisteners.push(unlistenFolders);
+        } else {
+          unlistenFolders();
         }
         const unlistenStopped = await onRecordingStopped((stoppedSessionId) => {
           if (!active) {
@@ -508,7 +615,7 @@ export function App() {
         unlisten();
       }
     };
-  }, [fetchSessionDetail, fetchSessions, notify]);
+  }, [fetchFolders, fetchSessionDetail, fetchSessions, notify]);
 
   // Global keyboard shortcuts (Ctrl+K search, Ctrl+N studio, Ctrl+, settings)
   useEffect(() => {
@@ -547,6 +654,11 @@ export function App() {
         mp3_retention_days: 7,
         mic_selection: { mode: "system_default" },
         sys_selection: { mode: "system_default" },
+        glass_opacity: 52,
+        bg_overlay_opacity: 8,
+        custom_bg_path: null,
+        custom_sidebar_path: null,
+        keep_full_recording: true,
       };
 
       const next: AppSettings =
@@ -727,25 +839,278 @@ export function App() {
       setDeleting(true);
       try {
         await deleteSession(sessionId);
-        setSelectedDetail(null);
+        const remaining = sessionsRef.current.filter((s) => s.id !== sessionId);
+        setSessions(remaining);
+        void fetchFolders();
+        if (selectedDetailIdRef.current === sessionId) {
+          setSelectedDetail(null);
+        }
         setPipelineBySession((prev) => {
           const next = { ...prev };
           delete next[sessionId];
           return next;
         });
-        const remaining = sessionsRef.current.filter((s) => s.id !== sessionId);
-        setSessions(remaining);
-        const nextSession = remaining[0];
-        if (nextSession) {
-          setActiveView({ kind: "session", sessionId: nextSession.id });
-        } else {
-          setActiveView({ kind: "studio" });
+        if (
+          activeViewRef.current.kind === "session" &&
+          activeViewRef.current.sessionId === sessionId
+        ) {
+          const nextSession = remaining[0];
+          if (nextSession) {
+            setActiveView({ kind: "session", sessionId: nextSession.id });
+          } else {
+            setActiveView({ kind: "studio" });
+          }
         }
         notify("Đã xóa phiên ghi âm.", "info");
       } catch (err) {
         notify(`Không thể xóa phiên: ${formatApiError(err)}`, "error");
       } finally {
         setDeleting(false);
+      }
+    },
+    [fetchFolders, notify],
+  );
+
+  const handleDeleteSessionsBulk = useCallback(
+    async (sessionIds: string[]) => {
+      if (sessionIds.length === 0) {
+        return;
+      }
+      setDeleting(true);
+      try {
+        const result = await deleteSessionsBulk(sessionIds);
+        const deletedSet = new Set(result.deleted_ids);
+        const remaining = sessionsRef.current.filter((s) => !deletedSet.has(s.id));
+        setSessions(remaining);
+        void fetchFolders();
+        if (
+          selectedDetailIdRef.current &&
+          deletedSet.has(selectedDetailIdRef.current)
+        ) {
+          setSelectedDetail(null);
+        }
+        if (deletedSet.size > 0) {
+          setPipelineBySession((prev) => {
+            const next = { ...prev };
+            for (const id of deletedSet) {
+              delete next[id];
+            }
+            return next;
+          });
+        }
+        if (
+          activeViewRef.current.kind === "session" &&
+          deletedSet.has(activeViewRef.current.sessionId)
+        ) {
+          const nextSession = remaining[0];
+          if (nextSession) {
+            setActiveView({ kind: "session", sessionId: nextSession.id });
+          } else {
+            setActiveView({ kind: "studio" });
+          }
+        }
+        if (result.skipped_count > 0) {
+          notify(
+            `Đã xóa ${result.deleted_ids.length} phiên (bỏ qua ${result.skipped_count} phiên đang ghi/xử lý).`,
+            "info",
+          );
+        } else {
+          notify(`Đã xóa ${result.deleted_ids.length} phiên ghi âm.`, "info");
+        }
+      } catch (err) {
+        notify(`Không thể xóa hàng loạt: ${formatApiError(err)}`, "error");
+      } finally {
+        setDeleting(false);
+      }
+    },
+    [fetchFolders, notify],
+  );
+
+  const handleCreateFolder = useCallback(
+    async (name: string) => {
+      try {
+        const created = await createFolder(name);
+        await fetchFolders();
+        notify(`Đã tạo nhóm "${created.name}".`, "success");
+      } catch (err) {
+        notify(`Không thể tạo nhóm: ${formatApiError(err)}`, "error");
+        throw err;
+      }
+    },
+    [fetchFolders, notify],
+  );
+
+  const handleRenameFolder = useCallback(
+    async (folderId: string, name: string) => {
+      try {
+        await renameFolder(folderId, name);
+        await fetchFolders();
+        notify("Đã đổi tên nhóm.", "success");
+      } catch (err) {
+        notify(`Không thể đổi tên nhóm: ${formatApiError(err)}`, "error");
+        throw err;
+      }
+    },
+    [fetchFolders, notify],
+  );
+
+  const handleDeleteFolder = useCallback(
+    async (folderId: string) => {
+      try {
+        await deleteFolder(folderId);
+        await Promise.all([
+          fetchFolders(),
+          fetchSessions(
+            filterRef.current.query,
+            filterRef.current.category,
+            true,
+          ),
+        ]);
+        if (selectedDetailIdRef.current) {
+          setSelectedDetail((prev) =>
+            prev && prev.session.folder_id === folderId
+              ? { ...prev, session: { ...prev.session, folder_id: null } }
+              : prev,
+          );
+        }
+        notify("Đã gỡ nhóm. Các phiên ghi âm vẫn được giữ nguyên.", "info");
+      } catch (err) {
+        notify(`Không thể xóa nhóm: ${formatApiError(err)}`, "error");
+      }
+    },
+    [fetchFolders, fetchSessions, notify],
+  );
+
+  const handleMoveSessionsToFolder = useCallback(
+    async (sessionIds: string[], folderId: string | null) => {
+      if (sessionIds.length === 0) {
+        return;
+      }
+      try {
+        await moveSessionsToFolder(sessionIds, folderId);
+        await Promise.all([
+          fetchFolders(),
+          fetchSessions(
+            filterRef.current.query,
+            filterRef.current.category,
+            true,
+          ),
+        ]);
+        const movedSet = new Set(sessionIds);
+        setSelectedDetail((prev) =>
+          prev && movedSet.has(prev.session.id)
+            ? { ...prev, session: { ...prev.session, folder_id: folderId } }
+            : prev,
+        );
+        const label =
+          folderId === null
+            ? "Chưa phân nhóm"
+            : folders.find((f) => f.id === folderId)?.name ?? "nhóm đã chọn";
+        notify(
+          sessionIds.length === 1
+            ? `Đã chuyển phiên vào "${label}".`
+            : `Đã chuyển ${sessionIds.length} phiên vào "${label}".`,
+          "success",
+        );
+      } catch (err) {
+        notify(`Không thể chuyển nhóm: ${formatApiError(err)}`, "error");
+      }
+    },
+    [fetchFolders, fetchSessions, folders, notify],
+  );
+
+  // Sync live translucent glass CSS variables on :root (works on all WebView2 versions)
+  useEffect(() => {
+    const base = Math.min(0.92, Math.max(0.3, glassOpacityPreview / 100));
+    const top = Math.min(0.96, base + 0.14);
+    const low = Math.max(0.22, base - 0.1);
+    const tint = Math.min(0.94, base + 0.08);
+    const root = document.documentElement.style;
+    root.setProperty("--glass-alpha", base.toFixed(2));
+    root.setProperty("--glass-top-alpha", top.toFixed(2));
+    root.setProperty("--glass-low-alpha", low.toFixed(2));
+    root.setProperty("--glass-tint-alpha", tint.toFixed(2));
+  }, [glassOpacityPreview]);
+
+  const handlePreviewAppearance = useCallback(
+    (glassOpacity: number, bgOverlayOpacity: number) => {
+      setGlassOpacityPreview(glassOpacity);
+      setBgOverlayPreview(bgOverlayOpacity);
+    },
+    [],
+  );
+
+  // Revoke previous blob URLs to avoid leaking memory when swapping wallpapers.
+  useEffect(() => {
+    return () => {
+      if (customBgUrl && customBgUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(customBgUrl);
+      }
+    };
+  }, [customBgUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (customSidebarUrl && customSidebarUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(customSidebarUrl);
+      }
+    };
+  }, [customSidebarUrl]);
+
+  const mainBgStyle = useMemo(
+    () => ({
+      backgroundColor: "var(--bg-canvas)",
+      backgroundImage: `linear-gradient(rgba(232, 238, 255, ${(bgOverlayPreview / 100).toFixed(2)}), rgba(232, 238, 255, ${(bgOverlayPreview / 100).toFixed(2)})), linear-gradient(90deg, rgba(22, 30, 65, 0.24) 0%, rgba(38, 50, 106, 0.08) 8%, rgba(38, 50, 106, 0) 20%), url(${customBgUrl || bgSakuraTwilight})`,
+      boxShadow: "inset 14px 0 30px -14px rgba(16, 22, 54, 0.34)",
+    }),
+    [bgOverlayPreview, customBgUrl],
+  );
+
+  const handleSetThemeImage = useCallback(
+    async (slot: "bg" | "sidebar", sourcePath: string) => {
+      try {
+        const dataUrl = await setCustomThemeImage(slot, sourcePath);
+        const objectUrl = dataUrlToObjectUrl(dataUrl);
+        if (slot === "bg") {
+          setCustomBgUrl(objectUrl);
+          setSettings((prev) =>
+            prev ? { ...prev, custom_bg_path: sourcePath } : prev,
+          );
+          notify("Đã cập nhật ảnh nền khung chính.", "success");
+        } else {
+          setCustomSidebarUrl(objectUrl);
+          setSettings((prev) =>
+            prev ? { ...prev, custom_sidebar_path: sourcePath } : prev,
+          );
+          notify("Đã cập nhật ảnh nền dưới Sidebar.", "success");
+        }
+      } catch (err) {
+        notify(`Không thể thay ảnh nền: ${formatApiError(err)}`, "error");
+        throw err;
+      }
+    },
+    [notify],
+  );
+
+  const handleClearThemeImage = useCallback(
+    async (slot: "bg" | "sidebar") => {
+      try {
+        await clearCustomThemeImage(slot);
+        if (slot === "bg") {
+          setCustomBgUrl(null);
+          setSettings((prev) =>
+            prev ? { ...prev, custom_bg_path: null } : prev,
+          );
+          notify("Đã khôi phục ảnh nền mặc định.", "info");
+        } else {
+          setCustomSidebarUrl(null);
+          setSettings((prev) =>
+            prev ? { ...prev, custom_sidebar_path: null } : prev,
+          );
+          notify("Đã khôi phục ảnh sidebar mặc định.", "info");
+        }
+      } catch (err) {
+        notify(`Không thể khôi phục ảnh nền: ${formatApiError(err)}`, "error");
       }
     },
     [notify],
@@ -768,6 +1133,8 @@ export function App() {
       try {
         const saved = await saveSettings(next);
         setSettings(saved);
+        setGlassOpacityPreview(saved.glass_opacity ?? 52);
+        setBgOverlayPreview(saved.bg_overlay_opacity ?? 8);
         void refreshDiagnostics();
         notify("Đã lưu cài đặt ứng dụng.", "success");
       } catch (err) {
@@ -828,7 +1195,10 @@ export function App() {
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <Sidebar
           sessions={sessions}
+          folders={folders}
+          customSidebarUrl={customSidebarUrl}
           loading={sessionsLoading}
+          deleting={deleting}
           activeView={activeView.kind}
           selectedSessionId={
             activeView.kind === "session" ? activeView.sessionId : null
@@ -848,20 +1218,24 @@ export function App() {
             setActiveView({ kind: "settings" });
             void refreshDiagnostics();
           }}
+          onDeleteSession={handleDeleteSession}
+          onDeleteSessionsBulk={handleDeleteSessionsBulk}
+          onCreateFolder={handleCreateFolder}
+          onRenameFolder={handleRenameFolder}
+          onDeleteFolder={handleDeleteFolder}
+          onMoveSessionsToFolder={handleMoveSessionsToFolder}
         />
 
         <main
           className="flex-1 min-w-0 h-full overflow-hidden bg-cover bg-center"
-          style={{
-            backgroundColor: "var(--bg-canvas)",
-            backgroundImage: `url(${bgSakuraTwilight})`,
-          }}
+          style={mainBgStyle}
         >
           {activeView.kind === "studio" ? (
             <StudioView
               title={studioTitle}
               category={studioCategory}
               recordingStatus={recordingStatus}
+              subscribeVuLevels={subscribeVuLevels}
               devices={devices}
               devicesLoading={devicesLoading}
               settings={settings}
@@ -886,33 +1260,44 @@ export function App() {
               }}
             />
           ) : activeView.kind === "session" ? (
-            <SessionView
-              detail={selectedDetail}
-              loading={detailLoading}
-              pipelineProgress={activeSessionProgress}
-              apiKeyConfigured={apiKeyStatus.configured}
-              retryingChunkId={retryingChunkId}
-              reprocessing={reprocessing}
-              deleting={deleting}
-              onRenameSession={handleRenameSession}
-              onRetryChunk={handleRetryChunk}
-              onReprocessSession={handleReprocessSession}
-              onDeleteSession={handleDeleteSession}
-              onOpenPath={handleOpenPath}
-              onOpenSettings={() => {
-                setActiveView({ kind: "settings" });
-                void refreshDiagnostics();
-              }}
-              onOpenStudio={() => setActiveView({ kind: "studio" })}
-              onNotify={notify}
-            />
+            <ErrorBoundary resetKey={activeView.sessionId}>
+              <SessionView
+                detail={selectedDetail}
+                folders={folders}
+                loading={detailLoading}
+                pipelineProgress={activeSessionProgress}
+                apiKeyConfigured={apiKeyStatus.configured}
+                retryingChunkId={retryingChunkId}
+                reprocessing={reprocessing}
+                deleting={deleting}
+                onRenameSession={handleRenameSession}
+                onMoveToFolder={(sessionId, folderId) =>
+                  handleMoveSessionsToFolder([sessionId], folderId)
+                }
+                onRetryChunk={handleRetryChunk}
+                onReprocessSession={handleReprocessSession}
+                onDeleteSession={handleDeleteSession}
+                onOpenPath={handleOpenPath}
+                onOpenSettings={() => {
+                  setActiveView({ kind: "settings" });
+                  void refreshDiagnostics();
+                }}
+                onOpenStudio={() => setActiveView({ kind: "studio" })}
+                onNotify={notify}
+              />
+            </ErrorBoundary>
           ) : (
             <SettingsView
               settings={settings}
               apiKeyStatus={apiKeyStatus}
               diagnostics={diagnostics}
               diagnosticsLoading={diagnosticsLoading}
+              customBgUrl={customBgUrl}
+              customSidebarUrl={customSidebarUrl}
               onSaveSettings={handleSaveSettings}
+              onSetThemeImage={handleSetThemeImage}
+              onClearThemeImage={handleClearThemeImage}
+              onPreviewAppearance={handlePreviewAppearance}
               onSaveApiKey={handleSaveApiKey}
               onDeleteApiKey={handleDeleteApiKey}
               onTestApiKey={testApiKey}

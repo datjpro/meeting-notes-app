@@ -14,11 +14,17 @@
   --border-strong: rgba(154, 173, 224, 0.85);
   --border-glass: rgba(255, 255, 255, 0.85);
 
-  /* High-Contrast Midnight Navy Ink Palette on Frosted Glass */
-  --ink-primary: #161E3F;
-  --ink-secondary: #434E76;
-  --ink-muted: #58648F;
-  --ink-placeholder: #5D6A96;
+  /* Dynamic Glassmorphism Opacity (synced live from Settings) */
+  --glass-alpha: 0.52;
+  --glass-top-alpha: 0.66;
+  --glass-low-alpha: 0.42;
+  --glass-tint-alpha: 0.60;
+
+  /* High-Contrast Midnight Navy Ink Palette on Translucent Frosted Glass */
+  --ink-primary: #0F1733;
+  --ink-secondary: #2B365E;
+  --ink-muted: #43507B;
+  --ink-placeholder: #4D5B88;
 
   /* Dark Rail Ink */
   --rail-ink-primary: #F3F6FF;
@@ -50,18 +56,19 @@
 
   /* Layered Elevation Shadows */
   --shadow-glass:
-    0 12px 32px rgba(34, 48, 112, 0.11),
-    0 2px 6px rgba(34, 48, 112, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    0 14px 36px rgba(42, 58, 132, 0.13),
+    0 3px 10px rgba(42, 58, 132, 0.06),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(164, 184, 242, 0.28);
   --shadow-toast:
     0 12px 28px rgba(20, 28, 72, 0.18),
     0 2px 6px rgba(20, 28, 72, 0.08);
   --shadow-cta-blue:
-    0 8px 20px rgba(67, 112, 234, 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    0 8px 22px rgba(67, 112, 234, 0.38),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
   --shadow-cta-record:
-    0 8px 20px rgba(223, 58, 82, 0.32),
-    inset 0 1px 0 rgba(255, 255, 255, 0.38);
+    0 8px 22px rgba(223, 58, 82, 0.36),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.44);
 
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -137,109 +144,144 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Luminous Frosted Glass Card */
+/* Luminous See-Through Frosted Glass Card (no real-time backdrop-filter blur to keep iGPU near 0%) */
 .glass-panel,
 .sheet-surface {
   background: linear-gradient(
-    158deg,
-    rgba(255, 255, 255, 0.88) 0%,
-    rgba(244, 247, 255, 0.82) 100%
+    152deg,
+    rgba(255, 255, 255, var(--glass-top-alpha)) 0%,
+    rgba(242, 246, 255, var(--glass-alpha)) 56%,
+    rgba(235, 241, 255, var(--glass-low-alpha)) 100%
   );
-  backdrop-filter: blur(18px) saturate(1.22);
-  -webkit-backdrop-filter: blur(18px) saturate(1.22);
-  border: 1px solid var(--border-glass);
-  box-shadow: var(--shadow-glass);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow:
+    0 12px 34px rgba(28, 42, 108, 0.16),
+    0 2px 8px rgba(28, 42, 108, 0.08),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.88),
+    inset 0 -1px 0 rgba(164, 184, 242, 0.28);
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.58);
+}
+
+.glass-panel button,
+.glass-panel input,
+.glass-panel select,
+.glass-panel textarea,
+.glass-panel code,
+.glass-panel pre,
+.sheet-surface button,
+.sheet-surface input,
+.sheet-surface select,
+.sheet-surface pre,
+.sheet-surface code {
+  text-shadow: none;
 }
 
 .glass-inset {
-  background: rgba(242, 246, 255, 0.72);
-  border: 1px solid var(--border-hairline);
+  background: rgba(242, 246, 255, 0.44);
+  border: 1px solid rgba(182, 198, 240, 0.52);
+}
+
+.glass-header {
+  background: rgba(255, 255, 255, var(--glass-tint-alpha));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.8);
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.55);
+}
+
+.glass-header button,
+.glass-header input,
+.glass-header select {
+  text-shadow: none;
 }
 
 .toast-surface {
   background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(190, 204, 240, 0.85);
+  border: 1px solid rgba(190, 204, 240, 0.88);
   box-shadow: var(--shadow-toast);
 }
 
 /* Dark Twilight Sidebar Surface */
 .sidebar-twilight {
   background:
-    radial-gradient(circle at 20% 6%, rgba(102, 138, 255, 0.24) 0%, transparent 45%),
-    radial-gradient(circle at 86% 18%, rgba(143, 126, 255, 0.16) 0%, transparent 42%),
-    linear-gradient(180deg, #121731 0%, #171E41 44%, #1C254E 100%);
-  border-right: 1px solid rgba(164, 184, 242, 0.22);
+    radial-gradient(circle at 22% 5%, rgba(92, 128, 255, 0.24) 0%, transparent 42%),
+    radial-gradient(circle at 92% 16%, rgba(143, 122, 255, 0.16) 0%, transparent 38%),
+    linear-gradient(180deg, #121733 0%, #161E41 44%, #1A234C 100%);
+  border-right: 1px solid rgba(168, 190, 246, 0.26);
 }
 
 .sidebar-glass-card {
-  background: rgba(22, 30, 64, 0.66);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(150, 174, 238, 0.22);
+  background: linear-gradient(
+    165deg,
+    rgba(24, 33, 72, 0.58) 0%,
+    rgba(16, 23, 52, 0.48) 100%
+  );
+  border: 1px solid rgba(164, 188, 248, 0.28);
+  box-shadow:
+    0 10px 26px rgba(8, 12, 32, 0.26),
+    inset 0 1px 0 rgba(214, 228, 255, 0.16);
 }
 
 /* Glossy Primary CTA Buttons */
 .btn-periwinkle {
-  background: linear-gradient(135deg, #4F7EF5 0%, #76A2FF 100%);
+  background: linear-gradient(135deg, #4B79F4 0%, #7AA6FF 100%);
   box-shadow: var(--shadow-cta-blue);
-  border: 1px solid rgba(186, 210, 255, 0.45);
+  border: 1px solid rgba(204, 222, 255, 0.58);
 }
 
 .btn-periwinkle:hover:not(:disabled) {
-  background: linear-gradient(135deg, #416EE6 0%, #6694FA 100%);
+  background: linear-gradient(135deg, #3D6BE6 0%, #6A98FC 100%);
 }
 
 .btn-record-coral {
-  background: linear-gradient(135deg, #EE4F66 0%, #D32E47 100%);
+  background: linear-gradient(135deg, #F05268 0%, #D32E47 100%);
   box-shadow: var(--shadow-cta-record);
-  border: 1px solid rgba(255, 196, 204, 0.35);
+  border: 1px solid rgba(255, 206, 214, 0.48);
 }
 
 .btn-record-coral:hover:not(:disabled) {
-  background: linear-gradient(135deg, #E23F58 0%, #BE243B 100%);
+  background: linear-gradient(135deg, #E24058 0%, #BE243B 100%);
 }
 
 /* Subtle Mic Orb Ring */
 .mic-orb-idle {
-  background: linear-gradient(145deg, #5A88FA 0%, #809CFF 100%);
+  background: linear-gradient(145deg, #5282FB 0%, #8AA6FF 100%);
   box-shadow:
-    0 8px 20px rgba(74, 118, 240, 0.34),
-    0 0 0 6px rgba(102, 142, 250, 0.16),
-    inset 0 2px 3px rgba(255, 255, 255, 0.45);
+    0 8px 22px rgba(74, 118, 240, 0.36),
+    0 0 0 5px rgba(255, 255, 255, 0.72),
+    0 0 0 10px rgba(102, 142, 250, 0.16),
+    inset 0 2px 4px rgba(255, 255, 255, 0.5);
 }
 
 .mic-orb-recording {
   background: linear-gradient(145deg, #EF5067 0%, #D12C45 100%);
   box-shadow:
     0 8px 22px rgba(223, 58, 82, 0.4),
-    0 0 0 6px rgba(235, 74, 98, 0.2),
-    inset 0 2px 3px rgba(255, 255, 255, 0.4);
+    0 0 0 5px rgba(255, 255, 255, 0.75),
+    0 0 0 10px rgba(235, 74, 98, 0.2),
+    inset 0 2px 4px rgba(255, 255, 255, 0.44);
 }
 
 .mic-orb-paused {
   background: linear-gradient(145deg, #E59624 0%, #C77610 100%);
   box-shadow:
-    0 8px 20px rgba(199, 118, 16, 0.32),
-    0 0 0 6px rgba(229, 150, 36, 0.18),
-    inset 0 2px 3px rgba(255, 255, 255, 0.4);
+    0 8px 20px rgba(199, 118, 16, 0.34),
+    0 0 0 5px rgba(255, 255, 255, 0.72),
+    0 0 0 10px rgba(229, 150, 36, 0.18),
+    inset 0 2px 4px rgba(255, 255, 255, 0.42);
 }
 
 @keyframes record-dot-pulse {
   0%,
   100% {
     opacity: 1;
-    transform: scale(1);
   }
   50% {
-    opacity: 0.45;
-    transform: scale(0.94);
+    opacity: 0.3;
   }
 }
 
+/* Low-frequency stepped blink (avoids continuous 60fps GPU compositor wakeups) */
 .animate-record-dot {
-  animation: record-dot-pulse 1.5s ease-in-out infinite;
+  animation: record-dot-pulse 1.4s steps(2, start) infinite;
 }
 
 @keyframes skeleton-shimmer {

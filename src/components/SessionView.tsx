@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -12,17 +12,28 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  Folder,
   FolderOpen,
+  ListTree,
   Loader2,
   Mic,
   Pencil,
+  Play,
   RotateCcw,
   Trash2,
+  Volume2,
   X,
 } from "lucide-react";
-import { MarkdownRenderer } from "./MarkdownRenderer";
+import { getSessionAudioUrl, formatApiError } from "../api";
+import { ErrorBoundary } from "./ErrorBoundary";
+import {
+  MarkdownRenderer,
+  extractTocItems,
+  type TocItem,
+} from "./MarkdownRenderer";
 import type {
   ChunkRecord,
+  FolderRecord,
   PipelineProgressEvent,
   SessionCategory,
   SessionDetail,
@@ -31,6 +42,7 @@ import type {
 
 interface SessionViewProps {
   detail: SessionDetail | null;
+  folders: FolderRecord[];
   loading: boolean;
   pipelineProgress: PipelineProgressEvent | null;
   apiKeyConfigured: boolean;
@@ -38,6 +50,7 @@ interface SessionViewProps {
   reprocessing: boolean;
   deleting: boolean;
   onRenameSession: (sessionId: string, newTitle: string) => Promise<void>;
+  onMoveToFolder: (sessionId: string, folderId: string | null) => Promise<void>;
   onRetryChunk: (sessionId: string, chunkId: string) => Promise<void>;
   onReprocessSession: (sessionId: string) => Promise<void>;
   onDeleteSession: (sessionId: string) => Promise<void>;
@@ -196,6 +209,7 @@ function looksLikeFfmpegError(message: string | null): boolean {
 
 export function SessionView({
   detail,
+  folders,
   loading,
   pipelineProgress,
   apiKeyConfigured,
@@ -203,6 +217,7 @@ export function SessionView({
   reprocessing,
   deleting,
   onRenameSession,
+  onMoveToFolder,
   onRetryChunk,
   onReprocessSession,
   onDeleteSession,
@@ -219,8 +234,30 @@ export function SessionView({
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [savingTitle, setSavingTitle] = useState(false);
+  const [showOutline, setShowOutline] = useState(true);
+  const [outlineTab, setOutlineTab] = useState<"timeline" | "toc">("timeline");
+  const [activeTocId, setActiveTocId] = useState<string | null>(null);
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [audioLoading, setAudioLoading] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const pendingSeekRef = useRef<number | null>(null);
 
   const sessionId = detail?.session.id ?? null;
+  const hasAudio = detail?.has_audio ?? false;
+  const rawMarkdown = detail?.markdown_content ?? "";
+
+  const tocItems = useMemo<TocItem[]>(
+    () => (rawMarkdown ? extractTocItems(rawMarkdown) : []),
+    [rawMarkdown],
+  );
+
+  const timelineItems = useMemo<TocItem[]>(
+    () => tocItems.filter((item) => item.timestampRange !== null),
+    [tocItems],
+  );
 
   useEffect(() => {
     setConfirmDelete(false);
@@ -228,7 +265,120 @@ export function SessionView({
     setSelectedChunkId(null);
     setEditingTitle(false);
     setTitleDraft("");
+    setActiveTocId(null);
+    setAudioOpen(false);
+    setAudioUrl(null);
+    setAudioLoading(false);
+    pendingSeekRef.current = null;
   }, [sessionId]);
+
+  // Revoke blob URL on close / switch / unmount so RAM is freed immediately.
+  useEffect(() => {
+    return () => {
+      if (audioUrl) {
+        URL.revokeObjectURL(audioUrl);
+      }
+    };
+  }, [audioUrl]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate, audioUrl]);
+
+  const ensureAudioLoadedAndSeek = async (seekSec: number | null) => {
+    if (!sessionId || !hasAudio) {
+      return;
+    }
+    setAudioOpen(true);
+    if (audioUrl) {
+      if (seekSec !== null && audioRef.current) {
+        audioRef.current.currentTime = seekSec;
+        void audioRef.current.play().catch(() => undefined);
+      }
+      return;
+    }
+    if (seekSec !== null) {
+      pendingSeekRef.current = seekSec;
+    }
+    setAudioLoading(true);
+    try {
+      const url = await getSessionAudioUrl(sessionId);
+      setAudioUrl(url);
+    } catch (err) {
+      pendingSeekRef.current = null;
+      onNotify(`Không thể mở bản ghi âm: ${formatApiError(err)}`, "error");
+      setAudioOpen(false);
+    } finally {
+      setAudioLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (timelineItems.length > 0) {
+      setOutlineTab("timeline");
+    } else {
+      setOutlineTab("toc");
+    }
+  }, [sessionId, timelineItems.length]);
+
+  // Lightweight scroll-spy to highlight the active heading in Timeline / Mục lục.
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || viewMode !== "rendered" || tocItems.length === 0) {
+      return;
+    }
+
+    let rafId: number | null = null;
+    const updateActive = () => {
+      rafId = null;
+      const containerTop = container.getBoundingClientRect().top;
+      let currentId: string | null = tocItems[0]?.id ?? null;
+      for (const item of tocItems) {
+        const el = document.getElementById(item.id);
+        if (!el) {
+          continue;
+        }
+        const offsetTop = el.getBoundingClientRect().top - containerTop;
+        if (offsetTop <= 96) {
+          currentId = item.id;
+        } else {
+          break;
+        }
+      }
+      setActiveTocId((prev) => (prev === currentId ? prev : currentId));
+    };
+
+    const onScroll = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(updateActive);
+      }
+    };
+
+    updateActive();
+    container.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      container.removeEventListener("scroll", onScroll);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [tocItems, viewMode, sessionId]);
+
+  const handleJumpToToc = (item: TocItem) => {
+    setActiveTocId(item.id);
+    if (viewMode !== "rendered") {
+      setViewMode("rendered");
+      window.setTimeout(() => {
+        const el = document.getElementById(item.id);
+        el?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+      return;
+    }
+    const el = document.getElementById(item.id);
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const sortedChunks = useMemo(() => {
     if (!detail) {
@@ -396,7 +546,7 @@ export function SessionView({
   return (
     <div className="h-full flex flex-col overflow-hidden">
       {/* Top Document Header & Action Bar */}
-      <header className="shrink-0 px-7 pt-5 pb-4 bg-white/75 backdrop-blur-xl border-b border-white/80 shadow-2xs">
+      <header className="shrink-0 px-7 pt-5 pb-4 glass-header shadow-2xs">
         <div className="max-w-[900px] mx-auto space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1 space-y-1.5">
@@ -506,6 +656,26 @@ export function SessionView({
                   {CATEGORY_LABELS[session.category] ?? session.category}
                 </span>
 
+                <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/85 border border-[#C6D5F8] text-[12px] text-[var(--ink-secondary)] hover:border-[var(--accent-primary)] transition-colors duration-150">
+                  <Folder className="w-3 h-3 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
+                  <select
+                    aria-label="Chọn nhóm cho phiên này"
+                    value={session.folder_id ?? ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      void onMoveToFolder(session.id, val === "" ? null : val);
+                    }}
+                    className="bg-transparent text-[11.5px] font-medium text-[var(--ink-primary)] focus:outline-none max-w-[140px] truncate"
+                  >
+                    <option value="">Chưa phân nhóm</option>
+                    {folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
                 <span className="inline-flex items-center gap-1 font-mono-data">
                   {formatFullDate(session.created_at)}
                 </span>
@@ -558,6 +728,53 @@ export function SessionView({
                     Markdown thô
                   </button>
                 </div>
+              ) : null}
+
+              {markdown_content && tocItems.length > 0 ? (
+                <button
+                  type="button"
+                  aria-pressed={showOutline}
+                  onClick={() => setShowOutline((prev) => !prev)}
+                  className={`h-8 px-2.5 rounded-md border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 ${
+                    showOutline
+                      ? "bg-[#EDF2FF] border-[#8BA9F2] text-[#244DC2]"
+                      : "bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
+                  }`}
+                >
+                  <ListTree className="w-3.5 h-3.5" strokeWidth={1.85} />
+                  <span>{timelineItems.length > 0 ? "Mục lục & Timeline" : "Mục lục"}</span>
+                  <span className="font-mono-data text-[11px] opacity-80">
+                    ({timelineItems.length > 0 ? timelineItems.length : tocItems.length})
+                  </span>
+                </button>
+              ) : null}
+
+              {hasAudio ? (
+                <button
+                  type="button"
+                  aria-pressed={audioOpen}
+                  disabled={audioLoading}
+                  onClick={() => {
+                    if (audioOpen) {
+                      setAudioOpen(false);
+                      setAudioUrl(null);
+                    } else {
+                      void ensureAudioLoadedAndSeek(null);
+                    }
+                  }}
+                  className={`h-8 px-2.5 rounded-md border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-55 ${
+                    audioOpen
+                      ? "bg-[#E7F7F0] border-[#86D1AE] text-[#146845]"
+                      : "bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--ink-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
+                  }`}
+                >
+                  {audioLoading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.85} />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5" strokeWidth={1.85} />
+                  )}
+                  <span>{audioOpen ? "Ẩn ghi âm" : "Nghe ghi âm"}</span>
+                </button>
               ) : null}
 
               <button
@@ -671,9 +888,73 @@ export function SessionView({
         </div>
       </header>
 
-      {/* Scrollable Main Content */}
-      <div className="flex-1 overflow-y-auto px-7 py-5">
-        <div className="max-w-[900px] mx-auto space-y-5">
+      {/* Scrollable Main Content + Interactive Right Outline/Timeline */}
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 overflow-y-auto px-6 py-5"
+      >
+        <div
+          className={`mx-auto flex flex-col xl:flex-row xl:items-start gap-5 ${
+            markdown_content && showOutline && tocItems.length > 0
+              ? "max-w-[1140px]"
+              : "max-w-[900px]"
+          }`}
+        >
+          {/* Main Document Column */}
+          <div className="min-w-0 flex-1 space-y-5">
+            {/* Lazy-loaded Compact Audio Player (0 extra RAM until opened) */}
+            {audioOpen && hasAudio ? (
+              <section
+                aria-label="Trình phát bản ghi âm đầy đủ"
+                className="glass-panel rounded-2xl px-4 py-3 flex flex-wrap items-center gap-3"
+              >
+                <div className="flex items-center gap-2 shrink-0 text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                  <Volume2 className="w-4 h-4 text-[var(--accent-primary)]" strokeWidth={1.9} />
+                  <span>Bản ghi âm</span>
+                </div>
+
+                {audioLoading ? (
+                  <div className="flex-1 flex items-center gap-2 text-[12px] text-[var(--ink-secondary)]">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />
+                    <span>Đang nạp file full.mp3...</span>
+                  </div>
+                ) : audioUrl ? (
+                  <audio
+                    ref={audioRef}
+                    src={audioUrl}
+                    controls
+                    preload="metadata"
+                    onLoadedMetadata={(e) => {
+                      const el = e.currentTarget;
+                      el.playbackRate = playbackRate;
+                      if (pendingSeekRef.current !== null) {
+                        el.currentTime = pendingSeekRef.current;
+                        pendingSeekRef.current = null;
+                        void el.play().catch(() => undefined);
+                      }
+                    }}
+                    className="flex-1 min-w-[220px] h-9"
+                  />
+                ) : null}
+
+                <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Tốc độ phát">
+                  {[1, 1.25, 1.5, 2].map((rate) => (
+                    <button
+                      key={rate}
+                      type="button"
+                      onClick={() => setPlaybackRate(rate)}
+                      className={`h-7 px-2 rounded-md text-[11px] font-mono-data font-semibold border transition-colors duration-150 ${
+                        playbackRate === rate
+                          ? "bg-[#4370EA] border-[#4370EA] text-white"
+                          : "bg-white/60 border-white/80 text-[var(--ink-secondary)] hover:bg-white/90"
+                      }`}
+                    >
+                      {rate}x
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
           {/* Inline Pipeline & Chunk Status Bar */}
           {showPipelinePanel ? (
             <section
@@ -1008,7 +1289,25 @@ export function SessionView({
               aria-label="Nội dung ghi chú Markdown"
               className="glass-panel rounded-2xl px-8 py-7"
             >
-              <MarkdownRenderer content={markdown_content} mode={viewMode} />
+              <ErrorBoundary
+                resetKey={`${session.id}:${viewMode}`}
+                title="Không thể render định dạng ghi chú"
+                description="Nội dung Markdown hoặc công thức toán học trong phiên này có ký tự lỗi. Bạn có thể chuyển sang xem Markdown thô hoặc chạy lại AI."
+                fallback={
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[var(--accent-record)] font-medium">
+                      <span>Không thể hiển thị định dạng nâng cao — đã tự chuyển về nội dung thô để không làm đơ ứng dụng.</span>
+                    </div>
+                    <pre className="w-full p-4 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-hairline)] overflow-x-auto">
+                      <code className="font-mono-data text-[12.5px] leading-relaxed text-[var(--ink-primary)] whitespace-pre-wrap break-words">
+                        {markdown_content}
+                      </code>
+                    </pre>
+                  </div>
+                }
+              >
+                <MarkdownRenderer content={markdown_content} mode={viewMode} />
+              </ErrorBoundary>
             </section>
           ) : isRecording ? (
             <section className="glass-panel rounded-2xl px-8 py-10 text-center space-y-3">
@@ -1083,6 +1382,214 @@ export function SessionView({
               </div>
             </section>
           )}
+          </div>
+
+          {/* Interactive Sticky Timeline & Table of Contents Panel */}
+          {markdown_content && showOutline && tocItems.length > 0 ? (
+            <aside
+              aria-label="Mục lục và dòng thời gian bài giảng"
+              className="w-full xl:w-[258px] shrink-0 order-first xl:order-last xl:sticky xl:top-0 glass-panel rounded-2xl overflow-hidden"
+            >
+              <div className="px-3.5 pt-3 pb-2.5 border-b border-white/65 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                    {outlineTab === "timeline" ? (
+                      <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)]" strokeWidth={2} />
+                    ) : (
+                      <ListTree className="w-3.5 h-3.5 text-[var(--accent-primary)]" strokeWidth={2} />
+                    )}
+                    <span>{outlineTab === "timeline" ? "Timeline bài giảng" : "Mục lục ghi chú"}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowOutline(false)}
+                    aria-label="Đóng bảng mục lục"
+                    className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-white/55 transition-colors duration-150"
+                  >
+                    <X className="w-3.5 h-3.5" strokeWidth={1.9} />
+                  </button>
+                </div>
+
+                {timelineItems.length > 0 ? (
+                  <div
+                    role="tablist"
+                    aria-label="Chuyển giữa Timeline và Mục lục"
+                    className="grid grid-cols-2 gap-1 rounded-lg bg-white/40 border border-white/70 p-0.5"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={outlineTab === "timeline"}
+                      onClick={() => setOutlineTab("timeline")}
+                      className={`h-7 rounded-md text-[11.5px] font-semibold transition-colors duration-150 ${
+                        outlineTab === "timeline"
+                          ? "bg-white text-[#244DC2] shadow-xs"
+                          : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      Timeline ({timelineItems.length})
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={outlineTab === "toc"}
+                      onClick={() => setOutlineTab("toc")}
+                      className={`h-7 rounded-md text-[11.5px] font-semibold transition-colors duration-150 ${
+                        outlineTab === "toc"
+                          ? "bg-white text-[#244DC2] shadow-xs"
+                          : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                      }`}
+                    >
+                      Mục lục ({tocItems.length})
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="p-3 max-h-[260px] xl:max-h-[calc(100vh-220px)] overflow-y-auto">
+                {outlineTab === "timeline" && timelineItems.length > 0 ? (
+                  <ol className="relative pl-4 space-y-1.5 border-l-2 border-[#C4D3F6] ml-1.5">
+                    {timelineItems.map((item) => {
+                      const isActive = activeTocId === item.id;
+                      const segDuration =
+                        item.startSec !== null &&
+                        item.endSec !== null &&
+                        item.endSec > item.startSec
+                          ? item.endSec - item.startSec
+                          : null;
+                      const progressPct =
+                        segDuration !== null && session.duration_sec > 0
+                          ? Math.min(
+                              100,
+                              Math.max(8, Math.round((segDuration / session.duration_sec) * 100)),
+                            )
+                          : null;
+
+                      return (
+                        <li key={item.id} className="relative">
+                          <span
+                            aria-hidden="true"
+                            className={`absolute -left-[21px] top-3 w-2.5 h-2.5 rounded-full border-2 border-white transition-colors duration-150 ${
+                              isActive
+                                ? "bg-[#4370EA] shadow-[0_0_0_3px_rgba(67,112,234,0.22)]"
+                                : "bg-[#9FB6EC]"
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleJumpToToc(item)}
+                            className={`w-full text-left px-2.5 py-2 rounded-xl border transition-colors duration-150 space-y-1 ${
+                              isActive
+                                ? "bg-white/82 border-[#8AA9F5] shadow-xs"
+                                : "bg-white/30 border-transparent hover:bg-white/62 hover:border-white/80"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span
+                                  className={`font-mono-data text-[10.5px] font-semibold px-1.5 py-0.5 rounded-md ${
+                                    isActive
+                                      ? "bg-[#4370EA] text-white"
+                                      : "bg-[#EAF0FF] text-[#2B50B8]"
+                                  }`}
+                                >
+                                  {item.timestampRange}
+                                </span>
+                                {hasAudio && item.startSec !== null ? (
+                                  <span
+                                    role="button"
+                                    tabIndex={0}
+                                    title="Nghe ghi âm từ mốc này"
+                                    aria-label={`Phát ghi âm từ ${item.timestampRange}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void ensureAudioLoadedAndSeek(item.startSec);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter" || e.key === " ") {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        void ensureAudioLoadedAndSeek(item.startSec);
+                                      }
+                                    }}
+                                    className="w-5 h-5 rounded-full bg-[#E7F7F0] border border-[#96D9BA] text-[#146845] hover:bg-[#187C53] hover:text-white inline-flex items-center justify-center transition-colors duration-150 shrink-0"
+                                  >
+                                    <Play className="w-2.5 h-2.5 fill-current ml-0.5" strokeWidth={2} />
+                                  </span>
+                                ) : null}
+                              </div>
+                              {segDuration !== null ? (
+                                <span className="font-mono-data text-[10px] text-[var(--ink-muted)]">
+                                  {Math.max(1, Math.round(segDuration / 60))}p
+                                </span>
+                              ) : null}
+                            </div>
+                            <p
+                              className={`text-[12px] leading-snug line-clamp-2 ${
+                                isActive
+                                  ? "font-semibold text-[var(--ink-primary)]"
+                                  : "font-medium text-[var(--ink-secondary)]"
+                              }`}
+                            >
+                              {item.title}
+                            </p>
+                            {progressPct !== null ? (
+                              <div className="h-1 w-full rounded-full bg-[#DCE6FC] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-[#5D87F5]"
+                                  style={{ width: `${progressPct}%` }}
+                                />
+                              </div>
+                            ) : null}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                ) : (
+                  <nav aria-label="Cấu trúc mục lục" className="space-y-0.5">
+                    {tocItems.map((item) => {
+                      const isActive = activeTocId === item.id;
+                      const indentClass =
+                        item.level >= 4
+                          ? "pl-5"
+                          : item.level === 3
+                            ? "pl-3.5"
+                            : "pl-2";
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleJumpToToc(item)}
+                          className={`w-full text-left py-1.5 pr-2 ${indentClass} rounded-lg text-[12px] leading-snug transition-colors duration-150 flex items-start gap-1.5 ${
+                            isActive
+                              ? "bg-white/80 text-[#244DC2] font-semibold shadow-2xs"
+                              : "text-[var(--ink-secondary)] hover:bg-white/55 hover:text-[var(--ink-primary)]"
+                          }`}
+                        >
+                          {item.timestampRange ? (
+                            <span className="font-mono-data text-[10px] px-1 py-0.5 rounded bg-[#EAF0FF] text-[#2B50B8] shrink-0 mt-0.5">
+                              {item.timestampRange.split("–")[0]?.trim()}
+                            </span>
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 mt-1.5 ${
+                                isActive ? "bg-[#4370EA]" : "bg-[#9FB3E6]"
+                              }`}
+                            />
+                          )}
+                          <span className="line-clamp-2 min-w-0 flex-1">
+                            {item.title}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </nav>
+                )}
+              </div>
+            </aside>
+          ) : null}
         </div>
       </div>
     </div>

@@ -6,6 +6,9 @@ import type {
   ApiKeyStatus,
   AppSettings,
   AudioDevicesSnapshot,
+  BulkDeleteResult,
+  CustomThemeImages,
+  FolderRecord,
   PipelineProgressEvent,
   RecordingStatusEvent,
   SessionCategory,
@@ -33,6 +36,11 @@ const PREVIEW_DEFAULT_SETTINGS: AppSettings = {
   mp3_retention_days: 7,
   mic_selection: { mode: "system_default" },
   sys_selection: { mode: "system_default" },
+  glass_opacity: 52,
+  bg_overlay_opacity: 8,
+  custom_bg_path: null,
+  custom_sidebar_path: null,
+  keep_full_recording: true,
 };
 
 const TAURI_UNAVAILABLE_MSG =
@@ -142,6 +150,17 @@ export async function getSessionDetail(sessionId: string): Promise<SessionDetail
   return invoke<SessionDetail>("get_session_detail", { sessionId });
 }
 
+/**
+ * Lazily fetches raw MP3 bytes as an `ArrayBuffer` (zero base64 overhead) and
+ * returns a lightweight `blob:` URL ready for `<audio src={url} />`.
+ */
+export async function getSessionAudioUrl(sessionId: string): Promise<string> {
+  assertTauriRuntime();
+  const data = await invoke<ArrayBuffer>("get_session_audio", { sessionId });
+  const blob = new Blob([data], { type: "audio/mpeg" });
+  return URL.createObjectURL(blob);
+}
+
 export async function renameSession(
   sessionId: string,
   title: string,
@@ -170,6 +189,46 @@ export async function deleteSession(sessionId: string): Promise<void> {
   return invoke<void>("delete_session", { sessionId });
 }
 
+export async function deleteSessionsBulk(
+  sessionIds: string[],
+): Promise<BulkDeleteResult> {
+  assertTauriRuntime();
+  return invoke<BulkDeleteResult>("delete_sessions_bulk", { sessionIds });
+}
+
+export async function listFolders(): Promise<FolderRecord[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<FolderRecord[]>("list_folders");
+}
+
+export async function createFolder(name: string): Promise<FolderRecord> {
+  assertTauriRuntime();
+  return invoke<FolderRecord>("create_folder", { name });
+}
+
+export async function renameFolder(
+  folderId: string,
+  name: string,
+): Promise<void> {
+  assertTauriRuntime();
+  return invoke<void>("rename_folder", { folderId, name });
+}
+
+export async function deleteFolder(folderId: string): Promise<void> {
+  assertTauriRuntime();
+  return invoke<void>("delete_folder", { folderId });
+}
+
+export async function moveSessionsToFolder(
+  sessionIds: string[],
+  folderId: string | null,
+): Promise<number> {
+  assertTauriRuntime();
+  return invoke<number>("move_sessions_to_folder", { sessionIds, folderId });
+}
+
 export async function getSettings(): Promise<AppSettings> {
   if (!isTauriRuntime()) {
     return PREVIEW_DEFAULT_SETTINGS;
@@ -180,6 +239,48 @@ export async function getSettings(): Promise<AppSettings> {
 export async function saveSettings(settings: AppSettings): Promise<AppSettings> {
   assertTauriRuntime();
   return invoke<AppSettings>("save_settings", { settings });
+}
+
+export async function getCustomThemeImages(): Promise<CustomThemeImages> {
+  if (!isTauriRuntime()) {
+    return { bg_data_url: null, sidebar_data_url: null };
+  }
+  return invoke<CustomThemeImages>("get_custom_theme_images");
+}
+
+export async function setCustomThemeImage(
+  slot: "bg" | "sidebar",
+  sourcePath: string,
+): Promise<string> {
+  assertTauriRuntime();
+  return invoke<string>("set_custom_theme_image", { slot, sourcePath });
+}
+
+export async function clearCustomThemeImage(
+  slot: "bg" | "sidebar",
+): Promise<void> {
+  assertTauriRuntime();
+  return invoke<void>("clear_custom_theme_image", { slot });
+}
+
+export async function pickImageFile(): Promise<string | null> {
+  assertTauriRuntime();
+  const selected = await open({
+    multiple: false,
+    filters: [
+      {
+        name: "Hình ảnh",
+        extensions: ["png", "jpg", "jpeg", "webp", "bmp"],
+      },
+    ],
+  });
+  if (typeof selected === "string") {
+    return selected;
+  }
+  if (Array.isArray(selected)) {
+    return selected[0] ?? null;
+  }
+  return null;
 }
 
 export async function getApiKeyStatus(): Promise<ApiKeyStatus> {
@@ -317,6 +418,15 @@ export function onSessionsUpdated(
     ["sessions-updated", "sessions_updated"],
     (payload) => {
       handler(typeof payload === "string" ? payload : undefined);
+    },
+  );
+}
+
+export function onFoldersUpdated(handler: () => void): Promise<UnlistenFn> {
+  return listenAliases<unknown>(
+    ["folders-updated", "folders_updated"],
+    () => {
+      handler();
     },
   );
 }

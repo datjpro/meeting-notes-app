@@ -3,6 +3,16 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import { Check, ChevronDown, ChevronRight, Code, Copy, FileText } from "lucide-react";
 
+export interface TocItem {
+  id: string;
+  level: number;
+  title: string;
+  timestampRange: string | null;
+  startSec: number | null;
+  endSec: number | null;
+  isCallout?: boolean;
+}
+
 interface MarkdownRendererProps {
   content: string;
   mode?: "rendered" | "raw";
@@ -53,6 +63,116 @@ const CATEGORY_LABELS: Record<string, string> = {
 const TIMESTAMP_SECTION_RE =
   /^\[(\d{1,2}:\d{2}(?::\d{2})?\s*[-–—]\s*\d{1,2}:\d{2}(?::\d{2})?)\]\s+(.+)$/;
 
+const SINGLE_TIMESTAMP_RE =
+  /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s+(.+)$/;
+
+function parseTimeToSecs(raw: string): number | null {
+  const parts = raw.trim().split(":").map((p) => Number.parseInt(p, 10));
+  if (parts.some((n) => Number.isNaN(n))) {
+    return null;
+  }
+  if (parts.length === 2) {
+    return (parts[0] ?? 0) * 60 + (parts[1] ?? 0);
+  }
+  if (parts.length === 3) {
+    return (parts[0] ?? 0) * 3600 + (parts[1] ?? 0) * 60 + (parts[2] ?? 0);
+  }
+  return null;
+}
+
+function parseHeadingTimestamp(text: string): {
+  title: string;
+  timestampRange: string | null;
+  startSec: number | null;
+  endSec: number | null;
+} {
+  const rangeMatch = text.trim().match(TIMESTAMP_SECTION_RE);
+  if (rangeMatch) {
+    const rawRange = (rangeMatch[1] ?? "").replace(/\s*[-–—]\s*/, " – ");
+    const bounds = (rangeMatch[1] ?? "").split(/\s*[-–—]\s*/);
+    return {
+      title: (rangeMatch[2] ?? text).trim(),
+      timestampRange: rawRange,
+      startSec: bounds[0] ? parseTimeToSecs(bounds[0]) : null,
+      endSec: bounds[1] ? parseTimeToSecs(bounds[1]) : null,
+    };
+  }
+  const singleMatch = text.trim().match(SINGLE_TIMESTAMP_RE);
+  if (singleMatch) {
+    const ts = (singleMatch[1] ?? "").trim();
+    return {
+      title: (singleMatch[2] ?? text).trim(),
+      timestampRange: ts,
+      startSec: parseTimeToSecs(ts),
+      endSec: null,
+    };
+  }
+  return {
+    title: text.trim(),
+    timestampRange: null,
+    startSec: null,
+    endSec: null,
+  };
+}
+
+function makeTocId(index: number): string {
+  return `doc-sec-${index}`;
+}
+
+/**
+ * Extracts Table of Contents & Timeline entries from raw Markdown using the
+ * exact same parser and sequential ID assignment as `<MarkdownRenderer />`.
+ */
+export function extractTocItems(markdown: string): TocItem[] {
+  if (!markdown || !markdown.trim()) {
+    return [];
+  }
+  try {
+    const parsed = parseFrontmatter(markdown);
+    const blocks = parseBlocks(parsed.body);
+    const items: TocItem[] = [];
+    let counter = 0;
+
+    const walk = (nodes: BlockNode[]) => {
+      for (const node of nodes) {
+        if (node.kind === "heading") {
+          const id = makeTocId(counter);
+          counter += 1;
+          // Skip H1 document title (already shown in SessionView header).
+          if (node.level >= 2 && node.level <= 4) {
+            const meta = parseHeadingTimestamp(node.text);
+            items.push({
+              id,
+              level: node.level,
+              title: meta.title,
+              timestampRange: meta.timestampRange,
+              startSec: meta.startSec,
+              endSec: meta.endSec,
+            });
+          }
+        } else if (node.kind === "callout") {
+          const id = makeTocId(counter);
+          counter += 1;
+          items.push({
+            id,
+            level: 2,
+            title: node.title,
+            timestampRange: null,
+            startSec: null,
+            endSec: null,
+            isCallout: true,
+          });
+        }
+      }
+    };
+
+    walk(blocks);
+    return items;
+  } catch {
+    return [];
+  }
+}
+
 function stripQuotes(raw: string): string {
   const trimmed = raw.trim();
   if (
@@ -76,11 +196,17 @@ function repairLatexControlChars(input: string): string {
       /\t(ext|heta|au|imes|o\b|an\b|anh\b|riangle|op\b|ilde|frac|iny|extbf|extit|extrm)/g,
       "\\t$1",
     )
-    .replace(/\r(ight|ho|angle|ceil|floor|m\b|ef\b|eal)/g, "\\r$1");
+    .replace(/\r(ight|ho|angle|ceil|floor|m\b|ef\b|eal|oot)/g, "\\r$1");
 }
 
 function renderKatexHtml(latex: string, displayMode: boolean): string {
-  const cleaned = repairLatexControlChars(latex.trim());
+  let cleaned = repairLatexControlChars(latex.trim());
+  // Convert non-KaTeX `\root{n}{x}` into valid `\sqrt[n]{x}` (or `\sqrt{x}` for n = 2).
+  cleaned = cleaned.replace(
+    /\\root\s*\{([^}]+)\}\s*\{([^}]+)\}/g,
+    (_m, deg: string, body: string) =>
+      deg.trim() === "2" ? `\\sqrt{${body}}` : `\\sqrt[${deg.trim()}]{${body}}`,
+  );
   try {
     return katex.renderToString(cleaned, {
       displayMode,
@@ -98,7 +224,13 @@ function parseFrontmatter(markdown: string): {
   frontmatter: FrontmatterData | null;
   body: string;
 } {
-  const normalized = markdown.replace(/\r\n/g, "\n");
+  // Repair broken LaTeX control chars (\r + oot/ight/..., \t + ext/..., \b, \f)
+  // BEFORE normalizing any remaining bare CR (\r) to LF so formulas stay intact
+  // and no bare \r can ever reach line-matching regexes (where `.` stops at \r).
+  const normalized = repairLatexControlChars(markdown.replace(/\r\n/g, "\n")).replace(
+    /\r/g,
+    " ",
+  );
   if (!normalized.startsWith("---\n")) {
     return { frontmatter: null, body: normalized };
   }
@@ -155,7 +287,7 @@ function parseTranscriptLine(line: string): TranscriptLineData | null {
 
   // Matches: **[00:05] Bạn:** text   OR   **[01:02:05] Người khác:** text
   const primary = stripped.match(
-    /^\*\*\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s+([^:*]+?):?\*\*:?\s*(.*)$/,
+    /^\*\*\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s+([^:*]+?):?\*\*:?\s*([\s\S]*)$/,
   );
   if (primary) {
     return {
@@ -167,7 +299,7 @@ function parseTranscriptLine(line: string): TranscriptLineData | null {
 
   // Fallback: [00:05] **Bạn:** text
   const secondary = stripped.match(
-    /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s+\*\*([^:*]+?):?\*\*:?\s*(.*)$/,
+    /^\[(\d{1,2}:\d{2}(?::\d{2})?)\]\s+\*\*([^:*]+?):?\*\*:?\s*([\s\S]*)$/,
   );
   if (secondary) {
     return {
@@ -203,12 +335,20 @@ function splitTableRow(line: string): string[] {
   return trimmed.split("|").map((c) => c.trim());
 }
 
-function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
-  const lines = source.replace(/\r\n/g, "\n").split("\n");
+function parseBlocks(source: string, keyPrefix = "root", depth = 0): BlockNode[] {
+  if (depth > 4) {
+    return [{ kind: "paragraph", lines: [source] }];
+  }
+  const safeSource = repairLatexControlChars(source.replace(/\r\n/g, "\n")).replace(
+    /\r/g,
+    " ",
+  );
+  const lines = safeSource.split("\n");
   const blocks: BlockNode[] = [];
   let i = 0;
 
   while (i < lines.length) {
+    const startI = i;
     const rawLine = lines[i] ?? "";
     const trimmed = rawLine.trim();
 
@@ -386,7 +526,11 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
         calloutType,
         title,
         defaultOpen: foldMarker !== "-",
-        children: parseBlocks(innerLines.join("\n"), `${keyPrefix}-co-${startIndex}`),
+        children: parseBlocks(
+          innerLines.join("\n"),
+          `${keyPrefix}-co-${startIndex}`,
+          depth + 1,
+        ),
       });
       continue;
     }
@@ -406,7 +550,7 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
     if (/^\s*[-*•]\s+\[[ xX]\]\s+/.test(rawLine)) {
       const items: { id: string; checked: boolean; text: string }[] = [];
       while (i < lines.length) {
-        const match = (lines[i] ?? "").match(/^\s*[-*•]\s+\[([ xX])\]\s+(.*)$/);
+        const match = (lines[i] ?? "").match(/^\s*[-*•]\s+\[([ xX])\]\s+([\s\S]*)$/);
         if (!match) {
           break;
         }
@@ -417,8 +561,10 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
         });
         i += 1;
       }
-      blocks.push({ kind: "task_list", items });
-      continue;
+      if (items.length > 0) {
+        blocks.push({ kind: "task_list", items });
+        continue;
+      }
     }
 
     // Transcript speaker list: - **[00:05] Bạn:** ...
@@ -432,8 +578,10 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
         items.push(parsed);
         i += 1;
       }
-      blocks.push({ kind: "transcript_list", items });
-      continue;
+      if (items.length > 0) {
+        blocks.push({ kind: "transcript_list", items });
+        continue;
+      }
     }
 
     // Unordered bullet list (-, *, •)
@@ -447,30 +595,34 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
         ) {
           break;
         }
-        const match = line.match(/^\s*[-*•]\s+(.*)$/);
+        const match = line.match(/^\s*[-*•]\s+([\s\S]*)$/);
         if (!match) {
           break;
         }
         items.push((match[1] ?? "").trim());
         i += 1;
       }
-      blocks.push({ kind: "unordered_list", items });
-      continue;
+      if (items.length > 0) {
+        blocks.push({ kind: "unordered_list", items });
+        continue;
+      }
     }
 
     // Ordered list
     if (/^\s*\d+\.\s+/.test(rawLine)) {
       const items: string[] = [];
       while (i < lines.length) {
-        const match = (lines[i] ?? "").match(/^\s*\d+\.\s+(.*)$/);
+        const match = (lines[i] ?? "").match(/^\s*\d+\.\s+([\s\S]*)$/);
         if (!match) {
           break;
         }
         items.push((match[1] ?? "").trim());
         i += 1;
       }
-      blocks.push({ kind: "ordered_list", items });
-      continue;
+      if (items.length > 0) {
+        blocks.push({ kind: "ordered_list", items });
+        continue;
+      }
     }
 
     // Paragraph (preserve distinct lines cleanly instead of mashing notes together)
@@ -505,8 +657,8 @@ function parseBlocks(source: string, keyPrefix = "root"): BlockNode[] {
     }
     if (paraLines.length > 0) {
       blocks.push({ kind: "paragraph", lines: paraLines });
-    } else {
-      i += 1;
+    } else if (i <= startI) {
+      i = startI + 1;
     }
   }
 
@@ -538,8 +690,12 @@ function renderInlineMathNode(
   );
 }
 
-function renderInline(text: string, keySeed: string): ReactNode[] {
+function renderInline(text: string, keySeed: string, depth = 0): ReactNode[] {
   const repaired = repairLatexControlChars(text);
+  // Protect the UI thread against pathological or malformed LLM dumps.
+  if (depth > 6 || repaired.length > 4000) {
+    return [repaired];
+  }
   const nodes: ReactNode[] = [];
 
   // Order matters: math & code spans match BEFORE bold/italic/timestamps so `*`, `_`, `[...]`
@@ -580,13 +736,13 @@ function renderInline(text: string, keySeed: string): ReactNode[] {
     } else if (token.startsWith("**") && token.endsWith("**")) {
       nodes.push(
         <strong key={key} className="font-semibold text-[var(--ink-primary)]">
-          {renderInline(token.slice(2, -2), `${key}-b`)}
+          {renderInline(token.slice(2, -2), `${key}-b`, depth + 1)}
         </strong>,
       );
     } else if (token.startsWith("*") && token.endsWith("*")) {
       nodes.push(
         <em key={key} className="italic text-[var(--ink-secondary)]">
-          {renderInline(token.slice(1, -1), `${key}-i`)}
+          {renderInline(token.slice(1, -1), `${key}-i`, depth + 1)}
         </em>,
       );
     } else if (token.startsWith("[") && token.includes("](")) {
@@ -661,6 +817,7 @@ function isUserSpeaker(speaker: string): boolean {
 }
 
 interface CalloutBlockProps {
+  id?: string;
   title: string;
   defaultOpen: boolean;
   nodes: BlockNode[];
@@ -669,6 +826,7 @@ interface CalloutBlockProps {
 }
 
 function CalloutBlock({
+  id,
   title,
   defaultOpen,
   nodes,
@@ -679,7 +837,10 @@ function CalloutBlock({
   const utteranceCount = useMemo(() => countTranscriptItems(nodes), [nodes]);
 
   return (
-    <div className="my-5 rounded-xl border border-[var(--border-hairline)] bg-[#F2F6FF]/80 overflow-hidden">
+    <div
+      id={id}
+      className="my-5 scroll-mt-5 rounded-xl border border-[var(--border-hairline)] bg-[#F2F6FF]/80 overflow-hidden"
+    >
       <button
         type="button"
         aria-expanded={open}
@@ -737,11 +898,18 @@ export function MarkdownRenderer({
   }, [content]);
 
   const { frontmatter, blocks } = useMemo(() => {
-    const parsed = parseFrontmatter(content);
-    return {
-      frontmatter: parsed.frontmatter,
-      blocks: parseBlocks(parsed.body),
-    };
+    try {
+      const parsed = parseFrontmatter(content);
+      return {
+        frontmatter: parsed.frontmatter,
+        blocks: parseBlocks(parsed.body),
+      };
+    } catch {
+      return {
+        frontmatter: null,
+        blocks: [{ kind: "paragraph", lines: [content] }] as BlockNode[],
+      };
+    }
   }, [content]);
 
   const handleToggleMode = (next: "rendered" | "raw") => {
@@ -769,17 +937,22 @@ export function MarkdownRenderer({
     });
   };
 
+  const tocCounter = { value: 0 };
+
   const renderBlocks = (nodes: BlockNode[], prefix: string): ReactNode => {
     return nodes.map((block, index) => {
       const key = `${prefix}-${index}`;
 
       switch (block.kind) {
         case "heading": {
+          const domId =
+            prefix === "doc" ? makeTocId(tocCounter.value++) : undefined;
           if (block.level === 1) {
             return (
               <h1
                 key={key}
-                className="text-[22px] font-semibold tracking-[-0.015em] leading-snug text-[var(--ink-primary)] mt-1 mb-4"
+                id={domId}
+                className="scroll-mt-5 text-[22px] font-semibold tracking-[-0.015em] leading-snug text-[var(--ink-primary)] mt-1 mb-4"
               >
                 {renderInline(block.text, key)}
               </h1>
@@ -789,7 +962,8 @@ export function MarkdownRenderer({
             return (
               <h2
                 key={key}
-                className="text-[16px] font-semibold tracking-[-0.01em] text-[var(--ink-primary)] mt-8 mb-3 pb-1.5 border-b border-[var(--border-hairline)]"
+                id={domId}
+                className="scroll-mt-5 text-[16px] font-semibold tracking-[-0.01em] text-[var(--ink-primary)] mt-8 mb-3 pb-1.5 border-b border-[var(--border-hairline)]"
               >
                 {renderInline(block.text, key)}
               </h2>
@@ -799,7 +973,8 @@ export function MarkdownRenderer({
             return (
               <h3
                 key={key}
-                className="text-[14.5px] font-semibold text-[var(--ink-primary)] mt-6 mb-2.5 flex flex-wrap items-center gap-1"
+                id={domId}
+                className="scroll-mt-5 text-[14.5px] font-semibold text-[var(--ink-primary)] mt-6 mb-2.5 flex flex-wrap items-center gap-1"
               >
                 {renderInline(block.text, key)}
               </h3>
@@ -808,7 +983,8 @@ export function MarkdownRenderer({
           return (
             <h4
               key={key}
-              className="text-[13.5px] font-semibold text-[var(--ink-secondary)] mt-4 mb-1.5"
+              id={domId}
+              className="scroll-mt-5 text-[13.5px] font-semibold text-[var(--ink-secondary)] mt-4 mb-1.5"
             >
               {renderInline(block.text, key)}
             </h4>
@@ -897,10 +1073,13 @@ export function MarkdownRenderer({
             </div>
           );
 
-        case "callout":
+        case "callout": {
+          const calloutId =
+            prefix === "doc" ? makeTocId(tocCounter.value++) : undefined;
           return (
             <CalloutBlock
               key={key}
+              id={calloutId}
               title={block.title}
               defaultOpen={block.defaultOpen}
               nodes={block.children}
@@ -908,6 +1087,7 @@ export function MarkdownRenderer({
               prefix={key}
             />
           );
+        }
 
         case "blockquote":
           return (

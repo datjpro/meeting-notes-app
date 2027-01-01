@@ -7,14 +7,18 @@ import {
   EyeOff,
   FolderOpen,
   HardDrive,
+  Image as ImageIcon,
   KeyRound,
   Loader2,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Terminal,
   Trash2,
 } from "lucide-react";
-import { formatApiError, pickVaultFolder } from "../api";
+import { formatApiError, pickImageFile, pickVaultFolder } from "../api";
+import bgSakuraDefault from "../assets/bg-sakura-twilight.png";
+import sidebarChibiDefault from "../assets/sidebar-chibi.png";
 import type {
   ApiKeyStatus,
   AppSettings,
@@ -27,7 +31,12 @@ interface SettingsViewProps {
   apiKeyStatus: ApiKeyStatus;
   diagnostics: SystemDiagnostics | null;
   diagnosticsLoading: boolean;
+  customBgUrl: string | null;
+  customSidebarUrl: string | null;
   onSaveSettings: (next: AppSettings) => Promise<void>;
+  onSetThemeImage: (slot: "bg" | "sidebar", sourcePath: string) => Promise<void>;
+  onClearThemeImage: (slot: "bg" | "sidebar") => Promise<void>;
+  onPreviewAppearance: (glassOpacity: number, bgOverlayOpacity: number) => void;
   onSaveApiKey: (apiKey: string) => Promise<void>;
   onDeleteApiKey: () => Promise<void>;
   onTestApiKey: () => Promise<string>;
@@ -46,7 +55,12 @@ export function SettingsView({
   apiKeyStatus,
   diagnostics,
   diagnosticsLoading,
+  customBgUrl,
+  customSidebarUrl,
   onSaveSettings,
+  onSetThemeImage,
+  onClearThemeImage,
+  onPreviewAppearance,
   onSaveApiKey,
   onDeleteApiKey,
   onTestApiKey,
@@ -76,8 +90,24 @@ export function SettingsView({
   const [retentionDays, setRetentionDays] = useState<number>(
     settings?.mp3_retention_days ?? 7,
   );
+  const [keepFullRecording, setKeepFullRecording] = useState<boolean>(
+    settings?.keep_full_recording ?? true,
+  );
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSavedFlag, setSettingsSavedFlag] = useState(false);
+
+  // Appearance & wallpaper state
+  const [glassOpacity, setGlassOpacity] = useState<number>(
+    settings?.glass_opacity ?? 52,
+  );
+  const [bgOverlayOpacity, setBgOverlayOpacity] = useState<number>(
+    settings?.bg_overlay_opacity ?? 8,
+  );
+  const [themeBusySlot, setThemeBusySlot] = useState<"bg" | "sidebar" | null>(
+    null,
+  );
+  const [savingAppearance, setSavingAppearance] = useState(false);
+  const [appearanceSavedFlag, setAppearanceSavedFlag] = useState(false);
 
   useEffect(() => {
     if (!settings) {
@@ -87,14 +117,23 @@ export function SettingsView({
     setGeminiModel(settings.gemini_model);
     setTranscriptStyle(settings.transcript_style);
     setRetentionDays(settings.mp3_retention_days);
+    setKeepFullRecording(settings.keep_full_recording ?? true);
+    setGlassOpacity(settings.glass_opacity ?? 52);
+    setBgOverlayOpacity(settings.bg_overlay_opacity ?? 8);
   }, [settings]);
+
+  const appearanceDirty =
+    settings !== null &&
+    (glassOpacity !== (settings.glass_opacity ?? 52) ||
+      bgOverlayOpacity !== (settings.bg_overlay_opacity ?? 8));
 
   const isDirty =
     settings !== null &&
     (vaultDir.trim() !== settings.vault_dir ||
       geminiModel.trim() !== settings.gemini_model ||
       transcriptStyle !== settings.transcript_style ||
-      retentionDays !== settings.mp3_retention_days);
+      retentionDays !== settings.mp3_retention_days ||
+      keepFullRecording !== (settings.keep_full_recording ?? true));
 
   const handleSaveKeySubmit = async () => {
     const trimmed = apiKeyInput.trim();
@@ -154,6 +193,69 @@ export function SettingsView({
     }
   };
 
+  const handlePickThemeImage = async (slot: "bg" | "sidebar") => {
+    setThemeBusySlot(slot);
+    try {
+      const picked = await pickImageFile();
+      if (picked) {
+        await onSetThemeImage(slot, picked);
+      }
+    } catch {
+      // Toast already handled by parent on backend error
+    } finally {
+      setThemeBusySlot(null);
+    }
+  };
+
+  const handleResetThemeImage = async (slot: "bg" | "sidebar") => {
+    setThemeBusySlot(slot);
+    try {
+      await onClearThemeImage(slot);
+    } finally {
+      setThemeBusySlot(null);
+    }
+  };
+
+  const handleSaveAppearance = async () => {
+    if (!settings) {
+      return;
+    }
+    setSavingAppearance(true);
+    setAppearanceSavedFlag(false);
+    try {
+      await onSaveSettings({
+        ...settings,
+        glass_opacity: glassOpacity,
+        bg_overlay_opacity: bgOverlayOpacity,
+      });
+      setAppearanceSavedFlag(true);
+      window.setTimeout(() => setAppearanceSavedFlag(false), 2000);
+    } finally {
+      setSavingAppearance(false);
+    }
+  };
+
+  const handleResetAppearanceDefaults = async () => {
+    setGlassOpacity(52);
+    setBgOverlayOpacity(8);
+    onPreviewAppearance(52, 8);
+    if (!settings) {
+      return;
+    }
+    setSavingAppearance(true);
+    try {
+      await onSaveSettings({
+        ...settings,
+        glass_opacity: 52,
+        bg_overlay_opacity: 8,
+      });
+      setAppearanceSavedFlag(true);
+      window.setTimeout(() => setAppearanceSavedFlag(false), 2000);
+    } finally {
+      setSavingAppearance(false);
+    }
+  };
+
   const handleSaveGeneralSettings = async () => {
     if (!settings) {
       return;
@@ -169,6 +271,9 @@ export function SettingsView({
         gemini_model: safeModel,
         transcript_style: transcriptStyle,
         mp3_retention_days: safeDays,
+        keep_full_recording: keepFullRecording,
+        glass_opacity: glassOpacity,
+        bg_overlay_opacity: bgOverlayOpacity,
       });
       setSettingsSavedFlag(true);
       window.setTimeout(() => setSettingsSavedFlag(false), 2000);
@@ -185,6 +290,7 @@ export function SettingsView({
     setGeminiModel(settings.gemini_model);
     setTranscriptStyle(settings.transcript_style);
     setRetentionDays(settings.mp3_retention_days);
+    setKeepFullRecording(settings.keep_full_recording ?? true);
   };
 
   return (
@@ -195,9 +301,215 @@ export function SettingsView({
             Cài đặt & Chẩn đoán
           </h1>
           <p className="text-[13px] text-[var(--ink-secondary)] mt-0.5">
-            Quản lý Gemini API Key an toàn, thư mục Vault xuất Markdown và kiểm tra công cụ hệ thống.
+            Tùy chỉnh ảnh nền & độ trong kính, quản lý Gemini API Key, thư mục Vault và chẩn đoán hệ thống.
           </p>
         </header>
+
+        {/* Section 0: Appearance & Custom Background Images */}
+        <section
+          aria-label="Tùy chỉnh ảnh nền và độ trong suốt giao diện"
+          className="glass-panel rounded-2xl px-6 py-5 space-y-4"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-[15px] font-semibold text-[var(--ink-primary)] flex items-center gap-2">
+                <ImageIcon
+                  className="w-4 h-4 text-[var(--accent-primary)]"
+                  strokeWidth={1.85}
+                />
+                Giao diện & Ảnh nền
+              </h2>
+              <p className="text-[12.5px] text-[var(--ink-secondary)] mt-0.5">
+                Chọn ảnh nền riêng (PNG, JPG, WEBP, BMP · tối đa 15 MB) và kéo thanh trượt để xem trực tiếp độ trong của kính.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={savingAppearance}
+              onClick={() => void handleResetAppearanceDefaults()}
+              className="h-8 px-2.5 rounded-lg border border-white/75 bg-white/55 text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-white/80 inline-flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.8} />
+              Đặt lại độ trong
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Main Background Wallpaper */}
+            <div className="rounded-xl border border-white/75 bg-white/35 p-3 space-y-2.5">
+              <div className="relative h-28 rounded-lg overflow-hidden border border-white/80 bg-[#CBD6F7]">
+                <img
+                  src={customBgUrl || bgSakuraDefault}
+                  alt="Xem trước ảnh nền chính"
+                  className="w-full h-full object-cover"
+                />
+                <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-[#121733]/72 text-[10.5px] font-medium text-white">
+                  {customBgUrl ? "Ảnh tùy chỉnh" : "Mặc định"}
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                <span className="block text-[13px] font-semibold text-[var(--ink-primary)]">
+                  Ảnh nền khung chính
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={themeBusySlot !== null}
+                    onClick={() => void handlePickThemeImage("bg")}
+                    className="h-8 px-3 rounded-lg text-[12px] font-semibold text-white btn-periwinkle inline-flex items-center gap-1.5 disabled:opacity-55"
+                  >
+                    {themeBusySlot === "bg" ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />
+                    ) : (
+                      <FolderOpen className="w-3.5 h-3.5" strokeWidth={1.9} />
+                    )}
+                    Chọn ảnh...
+                  </button>
+                  {customBgUrl ? (
+                    <button
+                      type="button"
+                      disabled={themeBusySlot !== null}
+                      onClick={() => void handleResetThemeImage("bg")}
+                      className="h-8 px-2.5 rounded-lg border border-white/80 bg-white/60 text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--accent-record)] hover:bg-white/85 disabled:opacity-55"
+                    >
+                      Dùng mặc định
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+
+            {/* Sidebar Chibi / Bottom Background */}
+            <div className="rounded-xl border border-white/75 bg-white/35 p-3 space-y-2.5">
+              <div className="relative h-28 rounded-lg overflow-hidden border border-white/80 bg-[#161E41]">
+                <img
+                  src={customSidebarUrl || sidebarChibiDefault}
+                  alt="Xem trước ảnh nhân vật sidebar"
+                  className="w-full h-full object-cover object-center"
+                />
+                <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-[#121733]/72 text-[10.5px] font-medium text-white">
+                  {customSidebarUrl ? "Ảnh tùy chỉnh" : "Mặc định"}
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                <span className="block text-[13px] font-semibold text-[var(--ink-primary)]">
+                  Ảnh nền dưới Sidebar
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={themeBusySlot !== null}
+                    onClick={() => void handlePickThemeImage("sidebar")}
+                    className="h-8 px-3 rounded-lg text-[12px] font-semibold text-white btn-periwinkle inline-flex items-center gap-1.5 disabled:opacity-55"
+                  >
+                    {themeBusySlot === "sidebar" ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />
+                    ) : (
+                      <FolderOpen className="w-3.5 h-3.5" strokeWidth={1.9} />
+                    )}
+                    Chọn ảnh...
+                  </button>
+                  {customSidebarUrl ? (
+                    <button
+                      type="button"
+                      disabled={themeBusySlot !== null}
+                      onClick={() => void handleResetThemeImage("sidebar")}
+                      className="h-8 px-2.5 rounded-lg border border-white/80 bg-white/60 text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--accent-record)] hover:bg-white/85 disabled:opacity-55"
+                    >
+                      Dùng mặc định
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1">
+            <label className="space-y-1.5 block">
+              <div className="flex items-center justify-between text-[12.5px]">
+                <span className="font-semibold text-[var(--ink-primary)]">
+                  Độ đặc kính (trong ↔ đục)
+                </span>
+                <span className="font-mono-data font-semibold text-[var(--accent-primary)]">
+                  {glassOpacity}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={30}
+                max={92}
+                step={2}
+                value={glassOpacity}
+                onChange={(e) => {
+                  const val = Number.parseInt(e.target.value, 10);
+                  setGlassOpacity(val);
+                  onPreviewAppearance(val, bgOverlayOpacity);
+                }}
+                className="w-full accent-[#4370EA]"
+              />
+              <span className="block text-[11px] text-[var(--ink-secondary)]">
+                Thấp hơn để thấy rõ ảnh nền; 48–60% cân bằng nhất giữa độ trong và độ rõ chữ.
+              </span>
+            </label>
+
+            <label className="space-y-1.5 block">
+              <div className="flex items-center justify-between text-[12.5px]">
+                <span className="font-semibold text-[var(--ink-primary)]">
+                  Lớp phủ làm dịu nền
+                </span>
+                <span className="font-mono-data font-semibold text-[var(--accent-primary)]">
+                  {bgOverlayOpacity}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={60}
+                step={2}
+                value={bgOverlayOpacity}
+                onChange={(e) => {
+                  const val = Number.parseInt(e.target.value, 10);
+                  setBgOverlayOpacity(val);
+                  onPreviewAppearance(glassOpacity, val);
+                }}
+                className="w-full accent-[#4370EA]"
+              />
+              <span className="block text-[11px] text-[var(--ink-secondary)]">
+                Tăng nhẹ nếu dùng ảnh nền quá tối hoặc nhiều chi tiết để giữ chữ dễ đọc.
+              </span>
+            </label>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-white/60">
+            <span className="text-[12px] text-[var(--ink-secondary)]">
+              {appearanceSavedFlag ? (
+                <span className="inline-flex items-center gap-1.5 text-[var(--accent-success)] font-medium">
+                  <Check className="w-3.5 h-3.5" strokeWidth={2} />
+                  Đã lưu tùy chỉnh giao diện
+                </span>
+              ) : appearanceDirty ? (
+                "Đang xem trước trực tiếp — nhấn Lưu để giữ lại."
+              ) : (
+                "Ảnh nền được sao chép an toàn vào thư mục dữ liệu ứng dụng."
+              )}
+            </span>
+            <button
+              type="button"
+              disabled={!appearanceDirty || savingAppearance}
+              onClick={() => void handleSaveAppearance()}
+              className="h-8.5 px-3.5 rounded-xl text-[12.5px] font-semibold text-white btn-periwinkle inline-flex items-center gap-1.5 disabled:opacity-45"
+            >
+              {savingAppearance ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />
+                  Đang lưu...
+                </>
+              ) : (
+                "Lưu giao diện"
+              )}
+            </button>
+          </div>
+        </section>
 
         {/* Section 1: Gemini API Key (Windows Credential Manager) */}
         <section
@@ -594,6 +906,25 @@ export function SettingsView({
           </div>
 
           <hr className="border-0 border-t border-[var(--border-hairline)]" />
+
+          {/* Keep Full Playback Recording */}
+          <label className="flex items-start justify-between gap-4 cursor-pointer rounded-xl border border-white/75 bg-white/38 px-4 py-3 hover:bg-white/56 transition-colors duration-150">
+            <div className="space-y-0.5 flex-1 min-w-0">
+              <span className="block text-[13px] font-semibold text-[var(--ink-primary)]">
+                Giữ lại bản ghi âm đầy đủ để nghe lại (full.mp3)
+              </span>
+              <span className="block text-[12px] text-[var(--ink-secondary)] leading-relaxed">
+                Sau khi bóc băng xong, trộn gọn 2 kênh mic + loa thành 1 file{" "}
+                <span className="font-mono-data">full.mp3</span> (16kHz Mono 32kbps ≈ 14 MB/giờ) và xóa file PCM thô. Nút phát audio chỉ nạp khi bạn bấm mở nên không tốn RAM khi đọc ghi chú.
+              </span>
+            </div>
+            <input
+              type="checkbox"
+              checked={keepFullRecording}
+              onChange={(e) => setKeepFullRecording(e.target.checked)}
+              className="mt-1 w-4 h-4 accent-[#4370EA] shrink-0"
+            />
+          </label>
 
           {/* MP3 Retention Days */}
           <div className="flex flex-wrap items-start justify-between gap-4">
