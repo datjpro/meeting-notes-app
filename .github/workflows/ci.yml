@@ -1,0 +1,35 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Frontend typecheck and build
+        run: |
+          npm ci
+          npm run build
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Rust fmt, clippy, test
+        shell: bash
+        run: |
+          set -e
+          for m in $(git ls-files '*Cargo.toml'); do
+            cargo fmt --manifest-path "$m" --check
+            cargo clippy --manifest-path "$m" --all-targets -- -D warnings
+            cargo test --manifest-path "$m"
+          done
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Spike 2 unit tests
+        run: python -m unittest discover -s spikes/spike2-ai-bench -v

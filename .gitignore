@@ -1,0 +1,20 @@
+target/
+node_modules/
+dist/
+__pycache__/
+.venv/
+.github/modernize/
+
+# Bí mật
+.env
+.env.*
+
+# Ghi âm, transcript, database (dữ liệu riêng tư)
+*.pcm
+*.wav
+*.mp3
+*.ogg
+session.meta.json
+*.db
+*.db-*
+vault/
