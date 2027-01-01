@@ -189,9 +189,9 @@ export function SettingsView({
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-[820px] mx-auto px-7 py-6 space-y-6">
-        <header>
-          <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+      <div className="max-w-[900px] mx-auto px-6 py-5 space-y-5">
+        <header className="glass-panel rounded-2xl px-6 py-4">
+          <h1 className="text-[19px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
             Cài đặt & Chẩn đoán
           </h1>
           <p className="text-[13px] text-[var(--ink-secondary)] mt-0.5">
@@ -202,7 +202,7 @@ export function SettingsView({
         {/* Section 1: Gemini API Key (Windows Credential Manager) */}
         <section
           aria-label="Gemini API Key trong Windows Credential Manager"
-          className="sheet-surface rounded-lg px-6 py-5 space-y-4"
+          className="glass-panel rounded-2xl px-6 py-5 space-y-4"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
@@ -299,7 +299,7 @@ export function SettingsView({
               type="button"
               disabled={savingKey || apiKeyInput.trim().length === 0}
               onClick={() => void handleSaveKeySubmit()}
-              className="h-9 px-4 rounded-md text-[13px] font-medium text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] active:opacity-95 inline-flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-45"
+              className="h-9 px-4 rounded-xl text-[13px] font-semibold text-white btn-periwinkle active:opacity-95 inline-flex items-center gap-1.5 transition-all duration-150 disabled:opacity-45"
             >
               {savingKey ? (
                 <>
@@ -401,7 +401,7 @@ export function SettingsView({
         {/* Section 2: Model, Vault Directory, Markdown Format, Retention */}
         <section
           aria-label="Cấu hình mô hình AI và xuất Markdown"
-          className="sheet-surface rounded-lg px-6 py-5 space-y-5"
+          className="glass-panel rounded-2xl px-6 py-5 space-y-5"
         >
           <h2 className="text-[15px] font-semibold text-[var(--ink-primary)]">
             Mô hình AI & Lưu trữ Markdown
@@ -441,7 +441,7 @@ export function SettingsView({
                             color: "var(--accent-primary)",
                           }
                         : {
-                            backgroundColor: "var(--bg-canvas)",
+                            backgroundColor: "rgba(241, 245, 255, 0.78)",
                             borderColor: "var(--border-hairline)",
                             color: "var(--ink-secondary)",
                           }
@@ -658,7 +658,7 @@ export function SettingsView({
                 type="button"
                 disabled={!isDirty || savingSettings}
                 onClick={() => void handleSaveGeneralSettings()}
-                className="h-9 px-4 rounded-md text-[13px] font-medium text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] active:opacity-95 inline-flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-45"
+                className="h-9 px-4 rounded-xl text-[13px] font-semibold text-white btn-periwinkle active:opacity-95 inline-flex items-center gap-1.5 transition-all duration-150 disabled:opacity-45"
               >
                 {savingSettings ? (
                   <>
@@ -676,7 +676,7 @@ export function SettingsView({
         {/* Section 3: System Diagnostics */}
         <section
           aria-label="Chẩn đoán hệ thống"
-          className="sheet-surface rounded-lg px-6 py-5 space-y-4"
+          className="glass-panel rounded-2xl px-6 py-5 space-y-4"
         >
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-[15px] font-semibold text-[var(--ink-primary)]">

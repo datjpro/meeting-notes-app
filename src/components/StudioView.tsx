@@ -3,7 +3,11 @@ import {
   AlertTriangle,
   ArrowRight,
   BookOpen,
-  FileAudio,
+  Check,
+  ChevronDown,
+  CloudUpload,
+  Folder,
+  FolderOpen,
   Info,
   Layers,
   Loader2,
@@ -14,7 +18,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Square,
-  Upload,
+  Volume2,
 } from "lucide-react";
 import { VuMeter } from "./VuMeter";
 import type {
@@ -36,6 +40,7 @@ interface StudioViewProps {
   settings: AppSettings | null;
   apiKeyStatus: ApiKeyStatus;
   busyAction: "start" | "pause" | "resume" | "stop" | "import" | null;
+  fileDragHover: boolean;
   onTitleChange: (title: string) => void;
   onCategoryChange: (category: SessionCategory) => void;
   onRefreshDevices: () => Promise<void>;
@@ -52,6 +57,16 @@ interface StudioViewProps {
 }
 
 const SYSTEM_DEFAULT_VALUE = "__system_default__";
+
+const SUPPORTED_EXTENSIONS = [
+  ".mp3",
+  ".wav",
+  ".m4a",
+  ".mp4",
+  ".mkv",
+  ".ogg",
+  ".flac",
+] as const;
 
 const CATEGORY_OPTIONS: {
   id: SessionCategory;
@@ -79,13 +94,13 @@ const CATEGORY_OPTIONS: {
   },
 ];
 
-function formatFullClock(secs: number): string {
+function formatSpacedClock(secs: number): string {
   const safe = Math.max(0, Math.floor(Number.isFinite(secs) ? secs : 0));
   const h = Math.floor(safe / 3600);
   const m = Math.floor((safe % 3600) / 60);
   const s = safe % 60;
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(h)}:${pad(m)}:${pad(s)}`;
+  return `${pad(h)} : ${pad(m)} : ${pad(s)}`;
 }
 
 function defaultTitleForCategory(category: SessionCategory): string {
@@ -134,6 +149,7 @@ export function StudioView({
   settings,
   apiKeyStatus,
   busyAction,
+  fileDragHover,
   onTitleChange,
   onCategoryChange,
   onRefreshDevices,
@@ -145,7 +161,7 @@ export function StudioView({
   onImportAudioFile,
   onOpenSettings,
 }: StudioViewProps) {
-  const [noticeExpanded, setNoticeExpanded] = useState(true);
+  const [noticeExpanded, setNoticeExpanded] = useState(false);
 
   const isRecording = recordingStatus.state === "recording";
   const isPaused = recordingStatus.state === "paused";
@@ -199,175 +215,58 @@ export function StudioView({
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-[820px] mx-auto px-7 py-6 space-y-6">
-        {/* Page Heading */}
-        <header className="flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
-              Phòng thu cuộc họp
-            </h1>
-            <p className="text-[13px] text-[var(--ink-secondary)] mt-0.5">
-              Thu độc lập micro và âm thanh hệ thống qua WASAPI, không cần bot tham gia phòng họp.
-            </p>
-          </div>
-
-          <span
-            className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[12px] font-medium border shrink-0"
-            style={
-              isRecording
-                ? {
-                    backgroundColor: "var(--accent-record-tint)",
-                    color: "var(--accent-record)",
-                    borderColor: "var(--accent-record-border)",
-                  }
-                : isPaused
-                  ? {
-                      backgroundColor: "var(--accent-warn-tint)",
-                      color: "var(--accent-warn)",
-                      borderColor: "var(--accent-warn-border)",
-                    }
-                  : {
-                      backgroundColor: "var(--bg-surface)",
-                      color: "var(--ink-secondary)",
-                      borderColor: "var(--border-hairline)",
-                    }
-            }
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${isRecording ? "animate-record-dot" : ""}`}
-              style={{
-                backgroundColor: isRecording
-                  ? "var(--accent-record)"
-                  : isPaused
-                    ? "var(--accent-warn)"
-                    : "var(--accent-success)",
-              }}
-            />
-            {isRecording ? "Đang ghi âm" : isPaused ? "Đang tạm dừng" : "Sẵn sàng"}
-          </span>
-        </header>
-
-        {/* Transparency Notice (SPEC.md requirement) */}
-        <section
-          aria-label="Lưu ý minh bạch và quyền riêng tư"
-          className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <Info
-                className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent-primary)]"
-                strokeWidth={1.75}
-              />
-              <div className="text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
-                <span className="font-semibold text-[var(--ink-primary)]">
-                  Lưu trữ cục bộ, xử lý AI trên Cloud.
-                </span>{" "}
-                {noticeExpanded ? (
-                  <>
-                    Hãy xin phép người tham gia trước khi ghi âm, ưu tiên dùng{" "}
-                    <span className="font-medium text-[var(--ink-primary)]">tai nghe</span> để
-                    hạn chế lọt tiếng loa vào micro, và sử dụng{" "}
-                    <span className="font-medium text-[var(--ink-primary)]">
-                      Gemini API Paid Tier
-                    </span>{" "}
-                    cho cuộc họp công ty để dữ liệu không bị dùng huấn luyện mô hình.
-                  </>
-                ) : (
-                  <span>Xin phép trước khi thu · Khuyến nghị đeo tai nghe · Dùng Paid Tier cho việc công ty.</span>
-                )}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setNoticeExpanded((prev) => !prev)}
-              className="text-[11.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] shrink-0 px-1.5 py-0.5 rounded hover:bg-[var(--bg-subtle)] transition-colors duration-150"
-            >
-              {noticeExpanded ? "Thu gọn" : "Chi tiết"}
-            </button>
-          </div>
-        </section>
-
-        {/* Missing API Key Prompt */}
-        {!apiKeyStatus.configured ? (
-          <div
-            role="status"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-[12.5px]"
-            style={{
-              backgroundColor: "var(--accent-warn-tint)",
-              borderColor: "var(--accent-warn-border)",
-              color: "#764306",
-            }}
-          >
-            <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <AlertTriangle
-                className="w-4 h-4 shrink-0 mt-0.5"
-                strokeWidth={1.75}
-                style={{ color: "var(--accent-warn)" }}
-              />
-              <span>
-                Chưa thiết lập Gemini API Key trong Windows Credential Manager. Bạn vẫn có thể ghi âm cục bộ, nhưng cần nhập khóa để bóc băng và tóm tắt tự động.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[var(--bg-surface)] border border-[var(--accent-warn-border)] text-[12px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150 shrink-0"
-            >
-              Thiết lập API Key
-              <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
-            </button>
-          </div>
-        ) : null}
-
-        {/* Live Recording Deck */}
+      <div className="max-w-[940px] mx-auto px-6 py-4 space-y-3.5">
+        {/* Card 1: Live Recording Deck + Segmented VU Meters */}
         <section
           aria-label="Bảng điều khiển ghi âm"
-          className="sheet-surface rounded-lg overflow-hidden"
+          className="relative glass-panel rounded-2xl overflow-hidden"
           style={
             isRecording
-              ? { borderColor: "var(--accent-record-border)" }
+              ? { borderColor: "rgba(235, 92, 114, 0.7)" }
               : undefined
           }
         >
-          <div className="px-6 py-5 flex flex-wrap items-center justify-between gap-5">
-            <div className="flex items-center gap-3.5">
-              <span
-                className={`w-3 h-3 rounded-full shrink-0 ${
-                  isRecording ? "animate-record-dot" : ""
-                }`}
-                style={{
-                  backgroundColor: isRecording
-                    ? "var(--accent-record)"
+          {/* Top Row: Mic Orb + Big Clock + Primary Coral Record CTA */}
+          <div className="relative px-6 py-4 flex flex-wrap items-center justify-between gap-5">
+            <div className="flex items-center gap-4 min-w-0">
+              <div
+                aria-hidden="true"
+                className={`w-13 h-13 rounded-full flex items-center justify-center shrink-0 transition-all duration-200 ${
+                  isRecording
+                    ? "mic-orb-recording animate-record-dot"
                     : isPaused
-                      ? "var(--accent-warn)"
-                      : "#D0CCC2",
-                }}
-              />
-              <div>
+                      ? "mic-orb-paused"
+                      : "mic-orb-idle"
+                }`}
+              >
+                <Mic className="w-6 h-6 text-white" strokeWidth={2} />
+              </div>
+
+              <div className="min-w-0">
                 <div
-                  className="font-mono-data text-[34px] leading-none font-semibold tracking-[-0.02em] text-[var(--ink-primary)]"
+                  className="tabular-nums-ui text-[34px] leading-none font-bold tracking-[0.01em] text-[var(--ink-primary)]"
+                  style={{ fontFamily: "var(--font-display)" }}
                   aria-live="off"
                 >
-                  {formatFullClock(recordingStatus.elapsed_secs)}
+                  {formatSpacedClock(recordingStatus.elapsed_secs)}
                 </div>
-                <p className="text-[12px] text-[var(--ink-secondary)] mt-1.5">
+                <p className="text-[12.5px] text-[var(--ink-secondary)] mt-1">
                   {isRecording
                     ? "Đang ghi song song 2 kênh mic.pcm & sys.pcm · Tự lưu đĩa mỗi 5 giây"
                     : isPaused
-                      ? "Đang tạm dừng thu · File PCM trên đĩa vẫn an toàn"
+                      ? "Đang tạm dừng thu · Dữ liệu PCM trên đĩa vẫn an toàn"
                       : "Ghi raw PCM 16kHz Mono độc lập, đồng bộ QPC chống trôi đồng hồ"}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 shrink-0">
               {!isLive ? (
                 <button
                   type="button"
                   disabled={busyAction !== null}
                   onClick={handleStart}
-                  className="h-10 px-5 rounded-md text-[13.5px] font-medium text-white bg-[var(--accent-record)] hover:bg-[var(--accent-record-hover)] active:opacity-95 inline-flex items-center gap-2 transition-colors duration-150 disabled:opacity-55"
+                  className="h-11 px-6 rounded-xl text-[14px] font-semibold text-white btn-record-coral inline-flex items-center gap-2 transition-all duration-150 active:scale-[0.99] disabled:opacity-55"
                 >
                   {busyAction === "start" ? (
                     <>
@@ -388,12 +287,12 @@ export function StudioView({
                       type="button"
                       disabled={busyAction !== null}
                       onClick={() => void onPauseRecording()}
-                      className="h-10 px-4 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] inline-flex items-center gap-2 transition-colors duration-150 disabled:opacity-55"
+                      className="h-11 px-4 rounded-xl border border-[var(--border-strong)] bg-white/85 text-[13.5px] font-semibold text-[var(--ink-primary)] hover:bg-white inline-flex items-center gap-2 transition-colors duration-150 disabled:opacity-55"
                     >
                       {busyAction === "pause" ? (
-                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.85} />
                       ) : (
-                        <Pause className="w-4 h-4" strokeWidth={1.75} />
+                        <Pause className="w-4 h-4" strokeWidth={1.85} />
                       )}
                       Tạm dừng
                     </button>
@@ -402,12 +301,12 @@ export function StudioView({
                       type="button"
                       disabled={busyAction !== null}
                       onClick={() => void onResumeRecording()}
-                      className="h-10 px-4 rounded-md text-[13px] font-medium text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] active:opacity-95 inline-flex items-center gap-2 transition-colors duration-150 disabled:opacity-55"
+                      className="h-11 px-4 rounded-xl text-[13.5px] font-semibold text-white btn-periwinkle inline-flex items-center gap-2 transition-all duration-150 disabled:opacity-55"
                     >
                       {busyAction === "resume" ? (
-                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.85} />
                       ) : (
-                        <Play className="w-4 h-4" strokeWidth={1.75} />
+                        <Play className="w-4 h-4" strokeWidth={1.85} />
                       )}
                       Tiếp tục
                     </button>
@@ -417,16 +316,16 @@ export function StudioView({
                     type="button"
                     disabled={busyAction !== null}
                     onClick={() => void onStopRecording()}
-                    className="h-10 px-4 rounded-md text-[13px] font-medium text-white bg-[var(--accent-record)] hover:bg-[var(--accent-record-hover)] active:opacity-95 inline-flex items-center gap-2 transition-colors duration-150 disabled:opacity-55"
+                    className="h-11 px-5 rounded-xl text-[13.5px] font-semibold text-white btn-record-coral inline-flex items-center gap-2 transition-all duration-150 disabled:opacity-55"
                   >
                     {busyAction === "stop" ? (
                       <>
-                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.85} />
                         Đang chốt file & chạy AI...
                       </>
                     ) : (
                       <>
-                        <Square className="w-3.5 h-3.5 fill-current" strokeWidth={1.75} />
+                        <Square className="w-3.5 h-3.5 fill-current" strokeWidth={1.85} />
                         Dừng & Xử lý AI
                       </>
                     )}
@@ -436,7 +335,8 @@ export function StudioView({
             </div>
           </div>
 
-          <div className="px-6 py-4 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/55 grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Dual VU Meter Row */}
+          <div className="px-6 py-3.5 border-t border-[#CFD9F4]/80 bg-[#F5F8FF]/55 grid grid-cols-1 md:grid-cols-2 gap-6">
             <VuMeter
               label="Micro (Bạn)"
               channel="mic"
@@ -460,17 +360,21 @@ export function StudioView({
           </div>
         </section>
 
-        {/* Session Metadata & WASAPI Device Configuration */}
+        {/* Card 2: Session Title, Stage 2 Preset, and Windows WASAPI Devices */}
         <section
           aria-label="Thông tin phiên và cấu hình thiết bị"
-          className="sheet-surface rounded-lg px-6 py-5 space-y-5"
+          className="glass-panel rounded-2xl px-6 py-4 space-y-4"
         >
-          {/* Title Input */}
-          <div className="space-y-1.5">
+          {/* Session Title */}
+          <div className="space-y-2">
             <label
               htmlFor="studio-session-title"
-              className="block text-[13px] font-medium text-[var(--ink-primary)]"
+              className="flex items-center gap-2 text-[14px] font-semibold text-[var(--ink-primary)]"
             >
+              <Folder
+                className="w-4 h-4 text-[var(--accent-primary)]"
+                strokeWidth={2}
+              />
               Tiêu đề cuộc họp / bài giảng
             </label>
             <input
@@ -480,19 +384,19 @@ export function StudioView({
               disabled={isLive}
               onChange={(e) => onTitleChange(e.target.value)}
               placeholder="Ví dụ: Họp kiến trúc Backend Sprint 12 (để trống sẽ tự đặt theo giờ)"
-              className="w-full h-9 px-3 rounded-md bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[13.5px] text-[var(--ink-primary)] focus:border-[var(--accent-primary)] disabled:bg-[var(--bg-subtle)] disabled:text-[var(--ink-secondary)] transition-colors duration-150"
+              className="w-full h-10 px-3.5 rounded-xl bg-white/80 border border-[#C5D1F0] text-[13.5px] text-[var(--ink-primary)] hover:border-[#9FB4E8] focus:bg-white focus:border-[var(--accent-primary)] disabled:bg-[#EEF2FC]/70 disabled:text-[var(--ink-secondary)] transition-colors duration-150"
             />
           </div>
 
-          {/* Category Preset Selector */}
-          <div className="space-y-2">
-            <span className="block text-[13px] font-medium text-[var(--ink-primary)]">
+          {/* Stage 2 Summary Preset */}
+          <div className="space-y-2.5">
+            <span className="block text-[14px] font-semibold text-[var(--ink-primary)]">
               Preset tóm tắt AI (Stage 2)
             </span>
             <div
               role="radiogroup"
               aria-label="Chọn preset tóm tắt AI"
-              className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+              className="grid grid-cols-1 sm:grid-cols-3 gap-3"
             >
               {CATEGORY_OPTIONS.map((option) => {
                 const selected = category === option.id;
@@ -505,23 +409,25 @@ export function StudioView({
                     aria-checked={selected}
                     disabled={isLive}
                     onClick={() => onCategoryChange(option.id)}
-                    className="text-left px-3.5 py-2.5 rounded-md border transition-colors duration-150 disabled:opacity-65"
-                    style={
+                    className={`relative text-left px-4 py-3 rounded-xl border transition-all duration-150 disabled:opacity-65 ${
                       selected
-                        ? {
-                            backgroundColor: "var(--accent-primary-tint)",
-                            borderColor: "var(--accent-primary)",
-                          }
-                        : {
-                            backgroundColor: "var(--bg-surface)",
-                            borderColor: "var(--border-hairline)",
-                          }
-                    }
+                        ? "bg-[#EEF3FF]/95 border-[#4A76E8] ring-1 ring-[#4A76E8]/25 shadow-xs"
+                        : "bg-white/65 border-[#CCD6F1] hover:bg-white/90 hover:border-[#A8BBE9]"
+                    }`}
                   >
-                    <div className="flex items-center gap-2">
+                    {selected ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-3 right-3 w-5 h-5 rounded-full bg-[#4370EA] text-white flex items-center justify-center shadow-xs"
+                      >
+                        <Check className="w-3 h-3" strokeWidth={2.75} />
+                      </span>
+                    ) : null}
+
+                    <div className="flex items-center gap-2 pr-6">
                       <Icon
                         className="w-4 h-4 shrink-0"
-                        strokeWidth={1.75}
+                        strokeWidth={1.9}
                         style={{
                           color: selected
                             ? "var(--accent-primary)"
@@ -529,17 +435,17 @@ export function StudioView({
                         }}
                       />
                       <span
-                        className="text-[13px] font-semibold"
+                        className="text-[13.5px] font-semibold"
                         style={{
                           color: selected
-                            ? "var(--accent-primary)"
+                            ? "#244DC2"
                             : "var(--ink-primary)",
                         }}
                       >
                         {option.label}
                       </span>
                     </div>
-                    <p className="text-[11.5px] text-[var(--ink-secondary)] mt-1 leading-snug">
+                    <p className="text-[12px] text-[var(--ink-secondary)] mt-1.5 leading-snug">
                       {option.description}
                     </p>
                   </button>
@@ -548,43 +454,54 @@ export function StudioView({
             </div>
           </div>
 
-          <hr className="border-0 border-t border-[var(--border-hairline)]" />
+          <hr className="border-0 border-t border-[#CFD9F4]/80" />
 
-          {/* Audio Device Selectors */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
+          {/* Windows WASAPI Audio Sources */}
+          <div className="space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                <h2 className="text-[14px] font-semibold text-[var(--ink-primary)]">
                   Nguồn âm thanh Windows (WASAPI)
                 </h2>
-                <p className="text-[12px] text-[var(--ink-secondary)]">
-                  Chọn <span className="font-medium text-[var(--ink-primary)]">System Default</span> để tự chuyển khi cắm/rút tai nghe, hoặc <span className="font-medium text-[var(--ink-primary)]">Pinned Device</span> để giữ cố định.
+                <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
+                  Chọn{" "}
+                  <span className="font-semibold text-[var(--ink-primary)]">
+                    System Default
+                  </span>{" "}
+                  để tự chuyển khi cắm/rút tai nghe, hoặc{" "}
+                  <span className="font-semibold text-[var(--ink-primary)]">
+                    Pinned Device
+                  </span>{" "}
+                  để giữ cố định.
                 </p>
               </div>
+
               <button
                 type="button"
                 disabled={devicesLoading || isLive}
                 onClick={() => void onRefreshDevices()}
-                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:border-[var(--border-strong)] disabled:opacity-55 transition-colors duration-150 shrink-0"
+                className="inline-flex items-center gap-1.5 h-8.5 px-3 rounded-xl border border-[#C3D0F0] bg-white/80 text-[12px] font-semibold text-[var(--ink-primary)] hover:bg-white hover:border-[#9AB1E8] disabled:opacity-55 transition-colors duration-150 shrink-0"
               >
                 <RefreshCw
-                  className={`w-3.5 h-3.5 ${devicesLoading ? "animate-spin" : ""}`}
-                  strokeWidth={1.75}
+                  className={`w-3.5 h-3.5 text-[var(--accent-primary)] ${
+                    devicesLoading ? "animate-spin" : ""
+                  }`}
+                  strokeWidth={2}
                 />
                 Làm mới thiết bị
               </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Microphone selector */}
+              {/* Mic Selector */}
               <div className="space-y-1.5">
                 <label
                   htmlFor="studio-mic-select"
-                  className="flex items-center justify-between text-[12.5px] font-medium text-[var(--ink-primary)]"
+                  className="flex items-center justify-between text-[12.5px] font-semibold text-[var(--ink-primary)]"
                 >
                   <span>Micro thu giọng nói (Bạn)</span>
                   <span
-                    className="inline-flex items-center gap-1 text-[11px] font-medium"
+                    className="inline-flex items-center gap-1 text-[11.5px] font-medium"
                     style={{
                       color:
                         micSelection.mode === "pinned"
@@ -594,7 +511,7 @@ export function StudioView({
                   >
                     {micSelection.mode === "pinned" ? (
                       <>
-                        <Pin className="w-3 h-3" strokeWidth={1.75} />
+                        <Pin className="w-3 h-3" strokeWidth={1.9} />
                         Pinned Device
                       </>
                     ) : (
@@ -603,50 +520,60 @@ export function StudioView({
                   </span>
                 </label>
 
-                <select
-                  id="studio-mic-select"
-                  disabled={isLive || devicesLoading}
-                  value={selectionToSelectValue(micSelection)}
-                  onChange={(e) => handleDeviceChange("mic", e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[12.5px] text-[var(--ink-primary)] focus:border-[var(--accent-primary)] disabled:bg-[var(--bg-subtle)] disabled:text-[var(--ink-secondary)] transition-colors duration-150"
-                >
-                  <option value={SYSTEM_DEFAULT_VALUE}>
-                    System Default — Tự chuyển khi cắm/rút
-                    {micDefaultName ? ` (${micDefaultName})` : ""}
-                  </option>
-                  <optgroup label="Cố định thiết bị (Pinned Device)">
-                    {micPinnedMissing && micSelection.mode === "pinned" ? (
-                      <option value={`pinned:${micSelection.device_id}`}>
-                        {micSelection.name} (Đang ngắt kết nối)
-                      </option>
-                    ) : null}
-                    {devices.mics.map((dev) => (
-                      <option key={dev.id} value={`pinned:${dev.id}`}>
-                        {dev.name}
-                        {dev.is_default ? " (Mặc định hiện tại)" : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
+                <div className="relative">
+                  <Mic
+                    className="w-4 h-4 text-[var(--ink-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    strokeWidth={1.85}
+                  />
+                  <select
+                    id="studio-mic-select"
+                    disabled={isLive || devicesLoading}
+                    value={selectionToSelectValue(micSelection)}
+                    onChange={(e) => handleDeviceChange("mic", e.target.value)}
+                    className="w-full h-10 pl-9 pr-8 rounded-xl appearance-none bg-white/80 border border-[#C5D1F0] text-[12.5px] font-medium text-[var(--ink-primary)] hover:border-[#9FB4E8] focus:bg-white focus:border-[var(--accent-primary)] disabled:bg-[#EEF2FC]/70 disabled:text-[var(--ink-secondary)] transition-colors duration-150"
+                  >
+                    <option value={SYSTEM_DEFAULT_VALUE}>
+                      System Default — Tự chuyển khi cắm/rút
+                      {micDefaultName ? ` (${micDefaultName})` : ""}
+                    </option>
+                    <optgroup label="Cố định thiết bị (Pinned Device)">
+                      {micPinnedMissing && micSelection.mode === "pinned" ? (
+                        <option value={`pinned:${micSelection.device_id}`}>
+                          {micSelection.name} (Đang ngắt kết nối)
+                        </option>
+                      ) : null}
+                      {devices.mics.map((dev) => (
+                        <option key={dev.id} value={`pinned:${dev.id}`}>
+                          {dev.name}
+                          {dev.is_default ? " (Mặc định hiện tại)" : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                  <ChevronDown
+                    className="w-4 h-4 text-[var(--ink-secondary)] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    strokeWidth={1.85}
+                  />
+                </div>
 
                 <p className="text-[11.5px] text-[var(--ink-secondary)] leading-snug">
                   {micSelection.mode === "system_default"
                     ? "Tự động kết nối lại nếu Windows đổi micro mặc định trong lúc thu."
                     : micPinnedMissing
-                      ? "Thiết bị đã ghim hiện không kết nối — vui lòng cắm lại hoặc chuyển sang System Default."
+                      ? "Thiết bị đã ghim hiện không kết nối — hãy cắm lại hoặc chuyển về System Default."
                       : "Cố định thiết bị này, không tự nhảy theo thay đổi mặc định của Windows."}
                 </p>
               </div>
 
-              {/* Loopback speaker selector */}
+              {/* Speaker Loopback Selector */}
               <div className="space-y-1.5">
                 <label
                   htmlFor="studio-sys-select"
-                  className="flex items-center justify-between text-[12.5px] font-medium text-[var(--ink-primary)]"
+                  className="flex items-center justify-between text-[12.5px] font-semibold text-[var(--ink-primary)]"
                 >
                   <span>Loa / Loopback (Người khác)</span>
                   <span
-                    className="inline-flex items-center gap-1 text-[11px] font-medium"
+                    className="inline-flex items-center gap-1 text-[11.5px] font-medium"
                     style={{
                       color:
                         sysSelection.mode === "pinned"
@@ -656,7 +583,7 @@ export function StudioView({
                   >
                     {sysSelection.mode === "pinned" ? (
                       <>
-                        <Pin className="w-3 h-3" strokeWidth={1.75} />
+                        <Pin className="w-3 h-3" strokeWidth={1.9} />
                         Pinned Device
                       </>
                     ) : (
@@ -665,31 +592,41 @@ export function StudioView({
                   </span>
                 </label>
 
-                <select
-                  id="studio-sys-select"
-                  disabled={isLive || devicesLoading}
-                  value={selectionToSelectValue(sysSelection)}
-                  onChange={(e) => handleDeviceChange("sys", e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-md bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[12.5px] text-[var(--ink-primary)] focus:border-[var(--accent-primary)] disabled:bg-[var(--bg-subtle)] disabled:text-[var(--ink-secondary)] transition-colors duration-150"
-                >
-                  <option value={SYSTEM_DEFAULT_VALUE}>
-                    System Default — Tự chuyển khi cắm/rút
-                    {sysDefaultName ? ` (${sysDefaultName})` : ""}
-                  </option>
-                  <optgroup label="Cố định thiết bị (Pinned Device)">
-                    {sysPinnedMissing && sysSelection.mode === "pinned" ? (
-                      <option value={`pinned:${sysSelection.device_id}`}>
-                        {sysSelection.name} (Đang ngắt kết nối)
-                      </option>
-                    ) : null}
-                    {devices.speakers.map((dev) => (
-                      <option key={dev.id} value={`pinned:${dev.id}`}>
-                        {dev.name}
-                        {dev.is_default ? " (Mặc định hiện tại)" : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
+                <div className="relative">
+                  <Volume2
+                    className="w-4 h-4 text-[var(--ink-secondary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    strokeWidth={1.85}
+                  />
+                  <select
+                    id="studio-sys-select"
+                    disabled={isLive || devicesLoading}
+                    value={selectionToSelectValue(sysSelection)}
+                    onChange={(e) => handleDeviceChange("sys", e.target.value)}
+                    className="w-full h-10 pl-9 pr-8 rounded-xl appearance-none bg-white/80 border border-[#C5D1F0] text-[12.5px] font-medium text-[var(--ink-primary)] hover:border-[#9FB4E8] focus:bg-white focus:border-[var(--accent-primary)] disabled:bg-[#EEF2FC]/70 disabled:text-[var(--ink-secondary)] transition-colors duration-150"
+                  >
+                    <option value={SYSTEM_DEFAULT_VALUE}>
+                      System Default — Tự chuyển khi cắm/rút
+                      {sysDefaultName ? ` (${sysDefaultName})` : ""}
+                    </option>
+                    <optgroup label="Cố định thiết bị (Pinned Device)">
+                      {sysPinnedMissing && sysSelection.mode === "pinned" ? (
+                        <option value={`pinned:${sysSelection.device_id}`}>
+                          {sysSelection.name} (Đang ngắt kết nối)
+                        </option>
+                      ) : null}
+                      {devices.speakers.map((dev) => (
+                        <option key={dev.id} value={`pinned:${dev.id}`}>
+                          {dev.name}
+                          {dev.is_default ? " (Mặc định hiện tại)" : ""}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                  <ChevronDown
+                    className="w-4 h-4 text-[var(--ink-secondary)] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    strokeWidth={1.85}
+                  />
+                </div>
 
                 <p className="text-[11.5px] text-[var(--ink-secondary)] leading-snug">
                   {sysSelection.mode === "system_default"
@@ -703,30 +640,50 @@ export function StudioView({
           </div>
         </section>
 
-        {/* Secondary Section: Quick Import Existing Lecture / Audio File */}
+        {/* Card 3: Quick Import Existing Audio/Lecture File (Click or Drag & Drop) */}
         <section
           aria-label="Nhập file bài giảng hoặc ghi âm có sẵn"
-          className="pt-2 border-t border-[var(--border-hairline)]"
+          className={`glass-panel rounded-2xl px-5 py-3.5 transition-all duration-150 ${
+            fileDragHover ? "ring-2 ring-[#4370EA] bg-white/95" : ""
+          }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-4 py-3">
-            <div className="flex items-start gap-3 min-w-0 flex-1">
-              <span className="w-9 h-9 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] flex items-center justify-center shrink-0 mt-0.5">
-                <FileAudio
-                  className="w-4 h-4 text-[var(--accent-primary)]"
-                  strokeWidth={1.75}
-                />
-              </span>
-              <div className="min-w-0">
-                <h2 className="text-[14.5px] font-semibold text-[var(--ink-primary)]">
-                  Thử nhanh với file bài giảng có sẵn
-                </h2>
-                <p className="text-[12.5px] text-[var(--ink-secondary)] mt-0.5 leading-relaxed">
-                  Chọn file <span className="font-mono-data text-[12px]">.mp3, .wav, .m4a, .mp4, .mkv, .ogg, .flac</span> từ máy tính. Ứng dụng tự chuyển đổi qua FFmpeg và chạy trọn gói VAD + Gemini theo preset{" "}
-                  <span className="font-medium text-[var(--ink-primary)]">
-                    {CATEGORY_OPTIONS.find((c) => c.id === category)?.label}
+          <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              disabled={isLive || busyAction !== null}
+              onClick={() => void onImportAudioFile(title.trim(), category)}
+              aria-label="Chọn file âm thanh hoặc kéo thả file vào đây"
+              className={`w-[144px] h-[74px] rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-1 shrink-0 transition-colors duration-150 disabled:opacity-55 ${
+                fileDragHover
+                  ? "border-[#4370EA] bg-[#E3ECFF]"
+                  : "border-[#A9BCEE] bg-[#EEF3FF]/70 hover:bg-[#E6EEFF] hover:border-[#7E9EEB]"
+              }`}
+            >
+              <CloudUpload
+                className="w-7 h-7 text-[#5A85F2]"
+                strokeWidth={1.75}
+              />
+              {fileDragHover ? (
+                <span className="text-[11px] font-semibold text-[#2A53C7]">
+                  Thả file vào đây
+                </span>
+              ) : null}
+            </button>
+
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <h2 className="text-[14.5px] font-semibold text-[var(--ink-primary)]">
+                Thử nhanh với file bài giảng có sẵn
+              </h2>
+              <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--ink-secondary)]">
+                <span className="mr-1">Kéo thả file vào đây hoặc chọn file</span>
+                {SUPPORTED_EXTENSIONS.map((ext) => (
+                  <span
+                    key={ext}
+                    className="font-mono-data text-[11px] px-1.5 py-0.5 rounded-md bg-[#EAF0FF]/90 border border-[#CCD7F4] text-[#3B4B7C]"
+                  >
+                    {ext}
                   </span>
-                  .
-                </p>
+                ))}
               </div>
             </div>
 
@@ -734,22 +691,73 @@ export function StudioView({
               type="button"
               disabled={isLive || busyAction !== null}
               onClick={() => void onImportAudioFile(title.trim(), category)}
-              className="h-9 px-4 rounded-md border border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[13px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-primary-tint)] inline-flex items-center gap-2 transition-colors duration-150 disabled:opacity-55 shrink-0"
+              className="h-10 px-4 rounded-xl border border-[#8BA9F2] bg-white/90 text-[13px] font-semibold text-[#244DC2] hover:bg-[#EDF2FF] hover:border-[#4370EA] inline-flex items-center gap-2 transition-colors duration-150 disabled:opacity-55 shrink-0 shadow-xs"
             >
               {busyAction === "import" ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.75} />
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />
                   Đang chuẩn hóa & chạy AI...
                 </>
               ) : (
                 <>
-                  <Upload className="w-4 h-4" strokeWidth={1.75} />
+                  <FolderOpen className="w-4 h-4" strokeWidth={1.9} />
                   Chọn file & Xử lý ngay
                 </>
               )}
             </button>
           </div>
         </section>
+
+        {/* Compact Transparency & API Key Status Bar (SPEC.md requirement, unobtrusive) */}
+        <footer className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 rounded-xl bg-white/65 backdrop-blur-md border border-white/75 text-[12px] text-[var(--ink-secondary)]">
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            <Info
+              className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--accent-primary)]"
+              strokeWidth={2}
+            />
+            <div className="leading-relaxed">
+              <span className="font-semibold text-[var(--ink-primary)]">
+                Lưu trữ cục bộ, xử lý AI trên Cloud.
+              </span>{" "}
+              {noticeExpanded ? (
+                <>
+                  Hãy xin phép người tham gia trước khi ghi âm, ưu tiên dùng{" "}
+                  <span className="font-semibold text-[var(--ink-primary)]">
+                    tai nghe
+                  </span>{" "}
+                  để hạn chế lọt tiếng loa vào micro, và dùng{" "}
+                  <span className="font-semibold text-[var(--ink-primary)]">
+                    Gemini API Paid Tier
+                  </span>{" "}
+                  cho cuộc họp công ty để dữ liệu không bị dùng huấn luyện mô hình.
+                </>
+              ) : (
+                <span>
+                  Xin phép trước khi ghi · Ưu tiên tai nghe · Dùng Gemini Paid Tier cho họp công ty.
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setNoticeExpanded((prev) => !prev)}
+                className="ml-2 font-semibold text-[var(--accent-primary)] hover:underline"
+              >
+                {noticeExpanded ? "Thu gọn" : "Xem chi tiết"}
+              </button>
+            </div>
+          </div>
+
+          {!apiKeyStatus.configured ? (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--accent-warn-tint)] border border-[var(--accent-warn-border)] text-[11.5px] font-semibold text-[#8A4F05] hover:bg-[#FCEBD0] transition-colors duration-150 shrink-0"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" strokeWidth={2} />
+              Nhập Gemini API Key
+              <ArrowRight className="w-3 h-3" strokeWidth={2} />
+            </button>
+          ) : null}
+        </footer>
       </div>
     </div>
   );

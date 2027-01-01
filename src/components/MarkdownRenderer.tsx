@@ -467,12 +467,12 @@ function CalloutBlock({
   const utteranceCount = useMemo(() => countTranscriptItems(nodes), [nodes]);
 
   return (
-    <div className="my-5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] overflow-hidden">
+    <div className="my-5 rounded-xl border border-[var(--border-hairline)] bg-[#F2F6FF]/80 overflow-hidden">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)] transition-colors duration-150"
+        className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[#E8EFFE] transition-colors duration-150"
       >
         <div className="flex items-center gap-2 min-w-0">
           {open ? (
@@ -500,7 +500,7 @@ function CalloutBlock({
       </button>
 
       {open ? (
-        <div className="px-4 pb-4 pt-3 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+        <div className="px-4 pb-4 pt-3 border-t border-[var(--border-hairline)] bg-white/85">
           {renderBlocks(nodes, `${prefix}-inner`)}
         </div>
       ) : null}
@@ -720,9 +720,9 @@ export function MarkdownRenderer({
                               borderColor: "var(--accent-primary-border)",
                             }
                           : {
-                              backgroundColor: "var(--bg-rail)",
-                              color: "var(--ink-primary)",
-                              borderColor: "var(--border-hairline)",
+                              backgroundColor: "#EFF3FF",
+                              color: "#283768",
+                              borderColor: "#CBD6F4",
                             }
                       }
                     >
@@ -842,7 +842,7 @@ export function MarkdownRenderer({
                 <span className="font-mono-data">Thời lượng: {frontmatter.duration}</span>
               ) : null}
               {frontmatter.type ? (
-                <span className="px-2 py-0.5 rounded bg-[var(--bg-rail)] text-[var(--ink-primary)] font-medium">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#EAF0FF] border border-[#C6D5F8] text-[#2447A6] font-medium">
                   {CATEGORY_LABELS[frontmatter.type] ?? frontmatter.type}
                 </span>
               ) : null}
@@ -851,7 +851,7 @@ export function MarkdownRenderer({
                   {frontmatter.tags.map((tag) => (
                     <span
                       key={tag}
-                      className="font-mono-data text-[11px] px-1.5 py-0.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)]"
+                      className="font-mono-data text-[11px] px-2 py-0.5 rounded-md border border-[#CCD7F4] bg-[#F1F5FF] text-[#3B4B7C]"
                     >
                       #{tag}
                     </span>

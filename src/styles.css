@@ -1,42 +1,70 @@
 @import "tailwindcss";
 
 :root {
-  --bg-canvas: #F7F6F2;
-  --bg-rail: #EFECE6;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #F2EFE9;
-  --bg-hover: #E8E4DC;
+  /* Twilight Sakura Canvas & Frosted Glass Surfaces */
+  --bg-canvas: #CBD6F7;
+  --bg-rail: #141936;
+  --bg-rail-deep: #0F132A;
+  --bg-surface: rgba(255, 255, 255, 0.86);
+  --bg-surface-solid: #FFFFFF;
+  --bg-subtle: rgba(238, 243, 255, 0.78);
+  --bg-hover: rgba(226, 234, 255, 0.88);
 
-  --border-hairline: #DFDCD4;
-  --border-strong: #C9C4B8;
+  --border-hairline: rgba(182, 196, 235, 0.62);
+  --border-strong: rgba(154, 173, 224, 0.85);
+  --border-glass: rgba(255, 255, 255, 0.85);
 
-  --ink-primary: #181A1F;
-  --ink-secondary: #555B66;
-  --ink-muted: #767C87;
-  --ink-placeholder: #5D636F;
+  /* High-Contrast Midnight Navy Ink Palette on Frosted Glass */
+  --ink-primary: #161E3F;
+  --ink-secondary: #434E76;
+  --ink-muted: #58648F;
+  --ink-placeholder: #5D6A96;
 
-  --accent-primary: #1E56A0;
-  --accent-primary-hover: #174582;
-  --accent-primary-tint: #EBF2FA;
-  --accent-primary-border: #BDD2EB;
+  /* Dark Rail Ink */
+  --rail-ink-primary: #F3F6FF;
+  --rail-ink-secondary: #BAC6EA;
+  --rail-ink-muted: #8E9DC8;
 
-  --accent-record: #C8332B;
-  --accent-record-hover: #A92821;
-  --accent-record-tint: #FCECEB;
-  --accent-record-border: #EBBCB9;
+  /* Cobalt-Periwinkle Primary Accent */
+  --accent-primary: #4370EA;
+  --accent-primary-hover: #335ED6;
+  --accent-primary-tint: #ECF2FF;
+  --accent-primary-border: #ADC4FA;
 
-  --accent-success: #1F7A4C;
-  --accent-success-tint: #E9F5EE;
-  --accent-success-border: #B5DEC6;
+  /* Coral-Crimson Record Accent */
+  --accent-record: #DF3A52;
+  --accent-record-hover: #C52B42;
+  --accent-record-tint: #FCECEF;
+  --accent-record-border: #F2B5C0;
 
-  --accent-warn: #B4690E;
-  --accent-warn-tint: #FDF4E7;
-  --accent-warn-border: #E8CAA0;
+  /* Emerald Success */
+  --accent-success: #187C53;
+  --accent-success-bright: #34D399;
+  --accent-success-tint: #E7F7F0;
+  --accent-success-border: #A8DEC7;
 
-  --shadow-sheet: 0 1px 2px rgba(24, 26, 31, 0.04), 0 4px 12px rgba(24, 26, 31, 0.025);
-  --shadow-toast: 0 6px 20px rgba(24, 26, 31, 0.11), 0 1px 3px rgba(24, 26, 31, 0.06);
+  /* Warm Amber Warning */
+  --accent-warn: #AF6509;
+  --accent-warn-tint: #FEF4E4;
+  --accent-warn-border: #EDCA92;
+
+  /* Layered Elevation Shadows */
+  --shadow-glass:
+    0 12px 32px rgba(34, 48, 112, 0.11),
+    0 2px 6px rgba(34, 48, 112, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --shadow-toast:
+    0 12px 28px rgba(20, 28, 72, 0.18),
+    0 2px 6px rgba(20, 28, 72, 0.08);
+  --shadow-cta-blue:
+    0 8px 20px rgba(67, 112, 234, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  --shadow-cta-record:
+    0 8px 20px rgba(223, 58, 82, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38);
 
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "Cascadia Mono", "Consolas", ui-monospace, SFMono-Regular, monospace;
 }
 
@@ -51,7 +79,7 @@
     color: var(--ink-primary);
     font-family: var(--font-sans);
     font-size: 14px;
-    line-height: 1.55;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
     caret-color: var(--accent-primary);
@@ -61,6 +89,7 @@
   h2,
   h3,
   h4 {
+    font-family: var(--font-display);
     text-wrap: balance;
     color: var(--ink-primary);
   }
@@ -77,7 +106,7 @@
   }
 
   ::selection {
-    background-color: rgba(30, 86, 160, 0.18);
+    background-color: rgba(67, 112, 234, 0.22);
     color: var(--ink-primary);
   }
 
@@ -108,25 +137,104 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Luminous Frosted Glass Card */
+.glass-panel,
 .sheet-surface {
-  background-color: var(--bg-surface);
+  background: linear-gradient(
+    158deg,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(244, 247, 255, 0.82) 100%
+  );
+  backdrop-filter: blur(18px) saturate(1.22);
+  -webkit-backdrop-filter: blur(18px) saturate(1.22);
+  border: 1px solid var(--border-glass);
+  box-shadow: var(--shadow-glass);
+}
+
+.glass-inset {
+  background: rgba(242, 246, 255, 0.72);
   border: 1px solid var(--border-hairline);
-  box-shadow: var(--shadow-sheet);
 }
 
 .toast-surface {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-hairline);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(190, 204, 240, 0.85);
   box-shadow: var(--shadow-toast);
+}
+
+/* Dark Twilight Sidebar Surface */
+.sidebar-twilight {
+  background:
+    radial-gradient(circle at 20% 6%, rgba(102, 138, 255, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 86% 18%, rgba(143, 126, 255, 0.16) 0%, transparent 42%),
+    linear-gradient(180deg, #121731 0%, #171E41 44%, #1C254E 100%);
+  border-right: 1px solid rgba(164, 184, 242, 0.22);
+}
+
+.sidebar-glass-card {
+  background: rgba(22, 30, 64, 0.66);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(150, 174, 238, 0.22);
+}
+
+/* Glossy Primary CTA Buttons */
+.btn-periwinkle {
+  background: linear-gradient(135deg, #4F7EF5 0%, #76A2FF 100%);
+  box-shadow: var(--shadow-cta-blue);
+  border: 1px solid rgba(186, 210, 255, 0.45);
+}
+
+.btn-periwinkle:hover:not(:disabled) {
+  background: linear-gradient(135deg, #416EE6 0%, #6694FA 100%);
+}
+
+.btn-record-coral {
+  background: linear-gradient(135deg, #EE4F66 0%, #D32E47 100%);
+  box-shadow: var(--shadow-cta-record);
+  border: 1px solid rgba(255, 196, 204, 0.35);
+}
+
+.btn-record-coral:hover:not(:disabled) {
+  background: linear-gradient(135deg, #E23F58 0%, #BE243B 100%);
+}
+
+/* Subtle Mic Orb Ring */
+.mic-orb-idle {
+  background: linear-gradient(145deg, #5A88FA 0%, #809CFF 100%);
+  box-shadow:
+    0 8px 20px rgba(74, 118, 240, 0.34),
+    0 0 0 6px rgba(102, 142, 250, 0.16),
+    inset 0 2px 3px rgba(255, 255, 255, 0.45);
+}
+
+.mic-orb-recording {
+  background: linear-gradient(145deg, #EF5067 0%, #D12C45 100%);
+  box-shadow:
+    0 8px 22px rgba(223, 58, 82, 0.4),
+    0 0 0 6px rgba(235, 74, 98, 0.2),
+    inset 0 2px 3px rgba(255, 255, 255, 0.4);
+}
+
+.mic-orb-paused {
+  background: linear-gradient(145deg, #E59624 0%, #C77610 100%);
+  box-shadow:
+    0 8px 20px rgba(199, 118, 16, 0.32),
+    0 0 0 6px rgba(229, 150, 36, 0.18),
+    inset 0 2px 3px rgba(255, 255, 255, 0.4);
 }
 
 @keyframes record-dot-pulse {
   0%,
   100% {
     opacity: 1;
+    transform: scale(1);
   }
   50% {
-    opacity: 0.32;
+    opacity: 0.45;
+    transform: scale(0.94);
   }
 }
 
@@ -140,7 +248,7 @@
     opacity: 0.55;
   }
   50% {
-    opacity: 0.95;
+    opacity: 0.92;
   }
 }
 
@@ -148,15 +256,15 @@
   animation: skeleton-shimmer 1.6s ease-in-out infinite;
 }
 
-/* Subtle editorial scrollbars tuned to the warm stone palette */
+/* Custom Scrollbars Tuned to Twilight Lavender Palette */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #CFCBC1 transparent;
+  scrollbar-color: rgba(124, 143, 201, 0.45) transparent;
 }
 
 *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 *::-webkit-scrollbar-track {
@@ -164,14 +272,22 @@
 }
 
 *::-webkit-scrollbar-thumb {
-  background-color: #CFCBC1;
+  background-color: rgba(124, 143, 201, 0.42);
   border-radius: 9999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background-color: #B4AFA3;
+  background-color: rgba(94, 117, 186, 0.65);
   border: 2px solid transparent;
   background-clip: content-box;
+}
+
+.rail-scroll {
+  scrollbar-color: rgba(146, 168, 232, 0.3) transparent;
+}
+
+.rail-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(146, 168, 232, 0.3);
 }

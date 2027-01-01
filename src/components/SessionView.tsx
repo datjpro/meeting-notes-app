@@ -259,19 +259,19 @@ export function SessionView({
   if (loading && !detail) {
     return (
       <div className="h-full overflow-y-auto" aria-busy="true" aria-label="Đang tải ghi chú">
-        <div className="max-w-[880px] mx-auto px-8 py-7 space-y-6 animate-skeleton">
-          <div className="space-y-3 pb-5 border-b border-[var(--border-hairline)]">
-            <div className="h-6 w-2/3 rounded bg-[#DFDCD4]" />
-            <div className="h-4 w-1/3 rounded bg-[#E8E4DC]" />
+        <div className="max-w-[900px] mx-auto px-7 py-6 space-y-5 animate-skeleton">
+          <div className="glass-panel rounded-2xl px-6 py-5 space-y-3">
+            <div className="h-6 w-2/3 rounded-lg bg-[#D3DDF7]" />
+            <div className="h-4 w-1/3 rounded-lg bg-[#E4EBFC]" />
           </div>
-          <div className="sheet-surface rounded-lg px-8 py-7 space-y-4">
-            <div className="h-5 w-1/2 rounded bg-[#DFDCD4]" />
-            <div className="h-3.5 w-full rounded bg-[#ECE8E0]" />
-            <div className="h-3.5 w-11/12 rounded bg-[#ECE8E0]" />
-            <div className="h-3.5 w-4/5 rounded bg-[#ECE8E0]" />
-            <div className="h-5 w-1/3 rounded bg-[#DFDCD4] mt-6" />
-            <div className="h-3.5 w-full rounded bg-[#ECE8E0]" />
-            <div className="h-3.5 w-5/6 rounded bg-[#ECE8E0]" />
+          <div className="glass-panel rounded-2xl px-8 py-7 space-y-4">
+            <div className="h-5 w-1/2 rounded-lg bg-[#D3DDF7]" />
+            <div className="h-3.5 w-full rounded bg-[#E6ECFC]" />
+            <div className="h-3.5 w-11/12 rounded bg-[#E6ECFC]" />
+            <div className="h-3.5 w-4/5 rounded bg-[#E6ECFC]" />
+            <div className="h-5 w-1/3 rounded-lg bg-[#D3DDF7] mt-6" />
+            <div className="h-3.5 w-full rounded bg-[#E6ECFC]" />
+            <div className="h-3.5 w-5/6 rounded bg-[#E6ECFC]" />
           </div>
         </div>
       </div>
@@ -281,7 +281,7 @@ export function SessionView({
   if (!detail) {
     return (
       <div className="h-full flex items-center justify-center px-8">
-        <div className="max-w-md text-center space-y-3">
+        <div className="glass-panel rounded-2xl px-8 py-7 max-w-md text-center space-y-3">
           <h2 className="text-[16px] font-semibold text-[var(--ink-primary)]">
             Không tìm thấy nội dung phiên
           </h2>
@@ -291,9 +291,9 @@ export function SessionView({
           <button
             type="button"
             onClick={onOpenStudio}
-            className="inline-flex items-center gap-2 h-9 px-4 rounded-md text-[13px] font-medium text-white bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] transition-colors duration-150"
+            className="inline-flex items-center gap-2 h-9 px-4 rounded-xl text-[13px] font-semibold text-white btn-periwinkle transition-all duration-150"
           >
-            <Mic className="w-4 h-4" strokeWidth={1.75} />
+            <Mic className="w-4 h-4" strokeWidth={1.85} />
             Mở phòng thu
           </button>
         </div>
@@ -396,8 +396,8 @@ export function SessionView({
   return (
     <div className="h-full flex flex-col overflow-hidden">
       {/* Top Document Header & Action Bar */}
-      <header className="shrink-0 px-8 pt-5 pb-4 bg-[var(--bg-canvas)] border-b border-[var(--border-hairline)]">
-        <div className="max-w-[880px] mx-auto space-y-3">
+      <header className="shrink-0 px-7 pt-5 pb-4 bg-white/75 backdrop-blur-xl border-b border-white/80 shadow-2xs">
+        <div className="max-w-[900px] mx-auto space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1 space-y-1.5">
               {editingTitle ? (
@@ -452,9 +452,9 @@ export function SessionView({
                     onClick={handleStartRename}
                     title="Đổi tên phiên"
                     aria-label="Đổi tên phiên"
-                    className="mt-1 p-1 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-rail)] transition-colors duration-150 shrink-0"
+                    className="mt-1 p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--accent-primary)] hover:bg-[#EAF0FF] transition-colors duration-150 shrink-0"
                   >
-                    <Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <Pencil className="w-3.5 h-3.5" strokeWidth={1.85} />
                   </button>
                 </div>
               )}
@@ -502,7 +502,7 @@ export function SessionView({
                   {STATUS_LABELS[session.status]}
                 </span>
 
-                <span className="px-2 py-0.5 rounded bg-[var(--bg-rail)] text-[var(--ink-primary)] font-medium">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#EAF0FF] border border-[#C6D5F8] text-[#2447A6] font-medium">
                   {CATEGORY_LABELS[session.category] ?? session.category}
                 </span>
 
@@ -527,20 +527,20 @@ export function SessionView({
                 <div
                   role="tablist"
                   aria-label="Chế độ xem ghi chú"
-                  className="inline-flex rounded-md border border-[var(--border-hairline)] bg-[var(--bg-rail)] p-0.5"
+                  className="inline-flex rounded-xl border border-[#C6D3F2] bg-[#EAF0FF]/80 p-0.5"
                 >
                   <button
                     type="button"
                     role="tab"
                     aria-selected={viewMode === "rendered"}
                     onClick={() => setViewMode("rendered")}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] text-[12px] font-medium transition-colors duration-150 ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors duration-150 ${
                       viewMode === "rendered"
-                        ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xs"
+                        ? "bg-white text-[var(--ink-primary)] shadow-xs"
                         : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                     }`}
                   >
-                    <FileText className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <FileText className="w-3.5 h-3.5" strokeWidth={1.85} />
                     Đọc ghi chú
                   </button>
                   <button
@@ -548,13 +548,13 @@ export function SessionView({
                     role="tab"
                     aria-selected={viewMode === "raw"}
                     onClick={() => setViewMode("raw")}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] text-[12px] font-medium transition-colors duration-150 ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[12px] font-semibold transition-colors duration-150 ${
                       viewMode === "raw"
-                        ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xs"
+                        ? "bg-white text-[var(--ink-primary)] shadow-xs"
                         : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                     }`}
                   >
-                    <Code className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    <Code className="w-3.5 h-3.5" strokeWidth={1.85} />
                     Markdown thô
                   </button>
                 </div>
@@ -672,13 +672,13 @@ export function SessionView({
       </header>
 
       {/* Scrollable Main Content */}
-      <div className="flex-1 overflow-y-auto px-8 py-6">
-        <div className="max-w-[880px] mx-auto space-y-5">
+      <div className="flex-1 overflow-y-auto px-7 py-5">
+        <div className="max-w-[900px] mx-auto space-y-5">
           {/* Inline Pipeline & Chunk Status Bar */}
           {showPipelinePanel ? (
             <section
               aria-label="Tiến độ xử lý AI và trạng thái từng chunk"
-              className="sheet-surface rounded-lg overflow-hidden"
+              className="glass-panel rounded-2xl overflow-hidden"
             >
               {/* Pipeline Stage Stepper */}
               <div className="px-5 py-3.5 space-y-3">
@@ -779,7 +779,7 @@ export function SessionView({
                                     color: "var(--accent-primary)",
                                   }
                                 : {
-                                    backgroundColor: "var(--bg-canvas)",
+                                    backgroundColor: "rgba(238, 243, 255, 0.72)",
                                     borderColor: "var(--border-hairline)",
                                     color: "var(--ink-muted)",
                                   }
@@ -806,7 +806,7 @@ export function SessionView({
 
               {/* Per-Chunk Pills & Individual Retry Controls */}
               {sortedChunks.length > 0 && shouldExpandChunks ? (
-                <div className="px-5 py-3.5 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/60 space-y-3">
+                <div className="px-5 py-3.5 border-t border-[var(--border-hairline)] bg-[#F3F6FF]/65 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     {sortedChunks.map((chunk) => {
                       const segCount = parseSegmentCount(chunk.segment_map_json);
@@ -1006,12 +1006,12 @@ export function SessionView({
           {markdown_content ? (
             <section
               aria-label="Nội dung ghi chú Markdown"
-              className="sheet-surface rounded-lg px-8 py-7"
+              className="glass-panel rounded-2xl px-8 py-7"
             >
               <MarkdownRenderer content={markdown_content} mode={viewMode} />
             </section>
           ) : isRecording ? (
-            <section className="sheet-surface rounded-lg px-8 py-10 text-center space-y-3">
+            <section className="glass-panel rounded-2xl px-8 py-10 text-center space-y-3">
               <h2 className="text-[16px] font-semibold text-[var(--ink-primary)]">
                 Phiên này đang trong quá trình ghi âm trực tiếp
               </h2>
@@ -1021,16 +1021,16 @@ export function SessionView({
               <button
                 type="button"
                 onClick={onOpenStudio}
-                className="inline-flex items-center gap-2 h-9 px-4 rounded-md text-[13px] font-medium text-white bg-[var(--accent-record)] hover:bg-[var(--accent-record-hover)] transition-colors duration-150"
+                className="inline-flex items-center gap-2 h-9 px-4 rounded-xl text-[13px] font-semibold text-white btn-record-coral transition-all duration-150"
               >
-                <Mic className="w-4 h-4" strokeWidth={1.75} />
+                <Mic className="w-4 h-4" strokeWidth={1.85} />
                 Quay lại Phòng thu
               </button>
             </section>
           ) : isProcessing ? (
             <section
               aria-busy="true"
-              className="sheet-surface rounded-lg px-8 py-7 space-y-5"
+              className="glass-panel rounded-2xl px-8 py-7 space-y-5"
             >
               <div className="space-y-1">
                 <h2 className="text-[15px] font-semibold text-[var(--ink-primary)]">
@@ -1041,14 +1041,14 @@ export function SessionView({
                 </p>
               </div>
               <div className="space-y-3 animate-skeleton pt-2">
-                <div className="h-4 w-2/5 rounded bg-[#DFDCD4]" />
-                <div className="h-3.5 w-full rounded bg-[#ECE8E0]" />
-                <div className="h-3.5 w-11/12 rounded bg-[#ECE8E0]" />
-                <div className="h-3.5 w-3/4 rounded bg-[#ECE8E0]" />
+                <div className="h-4 w-2/5 rounded bg-[#D3DDF7]" />
+                <div className="h-3.5 w-full rounded bg-[#E6ECFC]" />
+                <div className="h-3.5 w-11/12 rounded bg-[#E6ECFC]" />
+                <div className="h-3.5 w-3/4 rounded bg-[#E6ECFC]" />
               </div>
             </section>
           ) : (
-            <section className="sheet-surface rounded-lg px-8 py-9 space-y-3">
+            <section className="glass-panel rounded-2xl px-8 py-9 space-y-3">
               <h2 className="text-[15px] font-semibold text-[var(--ink-primary)]">
                 Chưa có nội dung Markdown cho phiên này
               </h2>

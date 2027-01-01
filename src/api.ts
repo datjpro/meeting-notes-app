@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import type {
   ApiKeyStatus,
@@ -326,4 +327,27 @@ export function onRecordingStopped(
       }
     },
   );
+}
+
+export async function onNativeFileDrop(handlers: {
+  onHoverChange?: (hovering: boolean) => void;
+  onDrop: (paths: string[]) => void;
+}): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  const webview = getCurrentWebview();
+  return webview.onDragDropEvent((event) => {
+    const payload = event.payload;
+    if (payload.type === "enter" || payload.type === "over") {
+      handlers.onHoverChange?.(true);
+    } else if (payload.type === "leave") {
+      handlers.onHoverChange?.(false);
+    } else if (payload.type === "drop") {
+      handlers.onHoverChange?.(false);
+      if (payload.paths.length > 0) {
+        handlers.onDrop(payload.paths);
+      }
+    }
+  });
 }

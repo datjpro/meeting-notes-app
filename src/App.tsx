@@ -14,6 +14,7 @@ import {
   isTauriRuntime,
   listAudioDevices,
   listSessions,
+  onNativeFileDrop,
   onPipelineProgress,
   onRecordingStatus,
   onRecordingStopped,
@@ -31,6 +32,7 @@ import {
   stopRecording,
   testApiKey,
 } from "./api";
+import bgSakuraTwilight from "./assets/bg-sakura-twilight.png";
 import { SessionView } from "./components/SessionView";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar, type CategoryFilter } from "./components/Sidebar";
@@ -59,6 +61,27 @@ interface ToastItem {
   id: number;
   message: string;
   tone: ToastTone;
+}
+
+const SUPPORTED_AUDIO_EXTS = new Set([
+  "mp3",
+  "wav",
+  "m4a",
+  "mp4",
+  "mkv",
+  "ogg",
+  "flac",
+  "webm",
+  "pcm",
+]);
+
+function hasSupportedMediaExt(filePath: string): boolean {
+  const dot = filePath.lastIndexOf(".");
+  if (dot < 0) {
+    return false;
+  }
+  const ext = filePath.slice(dot + 1).toLowerCase();
+  return SUPPORTED_AUDIO_EXTS.has(ext);
 }
 
 function titleFromFilePath(filePath: string): string {
@@ -106,6 +129,7 @@ export function App() {
   const [studioBusy, setStudioBusy] = useState<
     "start" | "pause" | "resume" | "stop" | "import" | null
   >(null);
+  const [fileDragHover, setFileDragHover] = useState(false);
   const [retryingChunkId, setRetryingChunkId] = useState<string | null>(null);
   const [reprocessing, setReprocessing] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -121,11 +145,28 @@ export function App() {
     query: "",
     category: "all",
   });
+  const studioDraftRef = useRef<{
+    title: string;
+    category: SessionCategory;
+    recordingState: RecordingStatusEvent["state"];
+    busy: "start" | "pause" | "resume" | "stop" | "import" | null;
+  }>({
+    title: "",
+    category: "meeting",
+    recordingState: "idle",
+    busy: null,
+  });
 
   activeViewRef.current = activeView;
   selectedDetailIdRef.current = selectedDetail?.session.id ?? null;
   sessionsRef.current = sessions;
   filterRef.current = { query: debouncedQuery, category: categoryFilter };
+  studioDraftRef.current = {
+    title: studioTitle,
+    category: studioCategory,
+    recordingState: recordingStatus.state,
+    busy: studioBusy,
+  };
 
   const inTauri = isTauriRuntime();
 
@@ -392,6 +433,65 @@ export function App() {
           unlisteners.push(unlistenStopped);
         } else {
           unlistenStopped();
+        }
+
+        const unlistenDrop = await onNativeFileDrop({
+          onHoverChange: (hovering) => {
+            if (!active) {
+              return;
+            }
+            setFileDragHover(hovering);
+          },
+          onDrop: (paths) => {
+            if (!active) {
+              return;
+            }
+            const draft = studioDraftRef.current;
+            if (draft.recordingState !== "idle" || draft.busy !== null) {
+              notify("Hãy dừng ghi âm hoặc đợi tác vụ hiện tại xong trước khi thả file.", "info");
+              return;
+            }
+            const matchedPath = paths.find(hasSupportedMediaExt);
+            if (!matchedPath) {
+              notify(
+                "Định dạng file chưa được hỗ trợ. Hãy thả file .mp3, .wav, .m4a, .mp4, .mkv, .ogg hoặc .flac.",
+                "error",
+              );
+              return;
+            }
+            const effectiveTitle =
+              draft.title.trim() || titleFromFilePath(matchedPath);
+            setStudioBusy("import");
+            void importAudioFile(matchedPath, effectiveTitle, draft.category)
+              .then((detail) => {
+                setStudioTitle("");
+                setSelectedDetail(detail);
+                setActiveView({ kind: "session", sessionId: detail.session.id });
+                void fetchSessions(
+                  filterRef.current.query,
+                  filterRef.current.category,
+                  true,
+                );
+                notify(
+                  `Đã nhập "${effectiveTitle}" và khởi chạy pipeline AI.`,
+                  "success",
+                );
+              })
+              .catch((err) => {
+                notify(
+                  `Không thể nhập file âm thanh: ${formatApiError(err)}`,
+                  "error",
+                );
+              })
+              .finally(() => {
+                setStudioBusy(null);
+              });
+          },
+        });
+        if (active) {
+          unlisteners.push(unlistenDrop);
+        } else {
+          unlistenDrop();
         }
       } catch {
         // Ignore subscription errors outside Tauri runtime
@@ -734,7 +834,13 @@ export function App() {
           }}
         />
 
-        <main className="flex-1 min-w-0 h-full overflow-hidden bg-[var(--bg-canvas)]">
+        <main
+          className="flex-1 min-w-0 h-full overflow-hidden bg-cover bg-center"
+          style={{
+            backgroundColor: "var(--bg-canvas)",
+            backgroundImage: `url(${bgSakuraTwilight})`,
+          }}
+        >
           {activeView.kind === "studio" ? (
             <StudioView
               title={studioTitle}
@@ -745,6 +851,7 @@ export function App() {
               settings={settings}
               apiKeyStatus={apiKeyStatus}
               busyAction={studioBusy}
+              fileDragHover={fileDragHover}
               onTitleChange={setStudioTitle}
               onCategoryChange={setStudioCategory}
               onRefreshDevices={refreshDevices}

@@ -1,13 +1,15 @@
 import type { RefObject } from "react";
 import {
   AlertCircle,
-  BookOpen,
+  FolderOpen,
   Mic,
   Plus,
   Search,
   Settings,
+  Sparkles,
   X,
 } from "lucide-react";
+import sidebarChibiArt from "../assets/sidebar-chibi.png";
 import type {
   ApiKeyStatus,
   RecordingStatusEvent,
@@ -91,14 +93,34 @@ function formatShortDate(raw: string): string {
 function statusDotColor(status: SessionRecord["status"]): string {
   switch (status) {
     case "recording":
-      return "var(--accent-record)";
+      return "#FF5A71";
     case "processing":
-      return "var(--accent-warn)";
+      return "#FBBF24";
     case "completed":
-      return "var(--accent-success)";
+      return "#34D399";
     case "failed":
-      return "var(--accent-record)";
+      return "#FF5A71";
   }
+}
+
+function BrandWaveformIcon({ recording }: { recording: boolean }) {
+  const fill = recording ? "#FF6B81" : "#89B4FF";
+  return (
+    <svg
+      width="28"
+      height="28"
+      viewBox="0 0 28 28"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <rect x="3" y="11" width="2.8" height="6" rx="1.4" fill={fill} opacity="0.72" />
+      <rect x="7.8" y="7" width="2.8" height="14" rx="1.4" fill={fill} opacity="0.9" />
+      <rect x="12.6" y="4" width="2.8" height="20" rx="1.4" fill="#FFFFFF" />
+      <rect x="17.4" y="7.5" width="2.8" height="13" rx="1.4" fill={fill} opacity="0.9" />
+      <rect x="22.2" y="11" width="2.8" height="6" rx="1.4" fill={fill} opacity="0.72" />
+    </svg>
+  );
 }
 
 export function Sidebar({
@@ -121,66 +143,66 @@ export function Sidebar({
   const isPaused = recordingStatus.state === "paused";
   const isLive = isRecording || isPaused;
 
-  const hasActiveFilter = searchQuery.trim().length > 0 || categoryFilter !== "all";
+  const hasActiveFilter =
+    searchQuery.trim().length > 0 || categoryFilter !== "all";
 
   return (
     <aside
       aria-label="Điều hướng và danh sách phiên"
-      className="w-[268px] shrink-0 h-full flex flex-col bg-[var(--bg-rail)] border-r border-[var(--border-hairline)] select-none"
+      className="relative w-[274px] shrink-0 h-full flex flex-col sidebar-twilight text-[var(--rail-ink-primary)] select-none overflow-hidden"
     >
-      {/* Header & Primary Action */}
-      <div className="px-3.5 pt-4 pb-3 border-b border-[var(--border-hairline)] space-y-3">
-        <div className="flex items-center justify-between gap-2 px-0.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className="w-7 h-7 rounded-md flex items-center justify-center shrink-0 border"
-              style={{
-                backgroundColor: isRecording
-                  ? "var(--accent-record-tint)"
-                  : "var(--bg-surface)",
-                borderColor: isRecording
-                  ? "var(--accent-record-border)"
-                  : "var(--border-hairline)",
-              }}
-            >
-              <BookOpen
-                className="w-4 h-4"
-                strokeWidth={1.75}
-                style={{
-                  color: isRecording
-                    ? "var(--accent-record)"
-                    : "var(--accent-primary)",
-                }}
-              />
-            </span>
-            <span className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--ink-primary)] truncate">
+      {/* Chibi Mascot + Sakura Twilight Artwork Anchored in Lower Sidebar */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-0 flex items-end justify-center overflow-hidden"
+        style={{ height: "46%" }}
+      >
+        <img
+          src={sidebarChibiArt}
+          alt=""
+          draggable={false}
+          className="w-full h-full object-cover object-bottom opacity-95"
+        />
+        <div
+          className="absolute inset-x-0 bottom-0 h-20"
+          style={{
+            background:
+              "linear-gradient(180deg, rgba(18, 23, 50, 0) 0%, rgba(16, 21, 46, 0.88) 100%)",
+          }}
+        />
+      </div>
+
+      {/* Top Brand, Primary CTA, Search, and Category Filter Pills */}
+      <div className="relative z-10 px-3.5 pt-4 pb-3 space-y-3">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BrandWaveformIcon recording={isRecording} />
+            <span className="text-[17px] font-semibold tracking-[-0.01em] text-white truncate">
               Sổ Họp AI
             </span>
           </div>
 
           {isLive ? (
             <span
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono-data font-medium border"
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono-data font-medium border"
               style={
                 isRecording
                   ? {
-                      backgroundColor: "var(--accent-record-tint)",
-                      color: "var(--accent-record)",
-                      borderColor: "var(--accent-record-border)",
+                      backgroundColor: "rgba(235, 68, 92, 0.24)",
+                      color: "#FFD2D9",
+                      borderColor: "rgba(255, 130, 150, 0.45)",
                     }
                   : {
-                      backgroundColor: "var(--accent-warn-tint)",
-                      color: "var(--accent-warn)",
-                      borderColor: "var(--accent-warn-border)",
+                      backgroundColor: "rgba(235, 158, 36, 0.24)",
+                      color: "#FFE3B0",
+                      borderColor: "rgba(251, 191, 36, 0.45)",
                     }
               }
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${isRecording ? "animate-record-dot" : ""}`}
                 style={{
-                  backgroundColor: isRecording
-                    ? "var(--accent-record)"
-                    : "var(--accent-warn)",
+                  backgroundColor: isRecording ? "#FF657C" : "#FBBF24",
                 }}
               />
               {formatClockCompact(recordingStatus.elapsed_secs)}
@@ -191,31 +213,31 @@ export function Sidebar({
         <button
           type="button"
           onClick={onSelectStudio}
-          className={`w-full h-9 px-3 rounded-md text-[13px] font-medium text-white flex items-center justify-center gap-2 transition-colors duration-150 ${
-            isRecording
-              ? "bg-[var(--accent-record)] hover:bg-[var(--accent-record-hover)] active:opacity-95"
-              : "bg-[var(--accent-primary)] hover:bg-[var(--accent-primary-hover)] active:opacity-95"
-          }`}
           aria-current={activeView === "studio" ? "page" : undefined}
+          className={`w-full h-10 px-3.5 rounded-xl text-[13.5px] font-semibold text-white flex items-center justify-center gap-2 transition-all duration-150 active:scale-[0.99] ${
+            isRecording ? "btn-record-coral" : "btn-periwinkle"
+          }`}
         >
           {isLive ? (
             <>
-              <Mic className="w-4 h-4" strokeWidth={1.75} />
-              <span>{isRecording ? "Đang ghi âm · Mở phòng thu" : "Đang tạm dừng · Mở phòng thu"}</span>
+              <Mic className="w-4 h-4" strokeWidth={2} />
+              <span>
+                {isRecording ? "Đang ghi · Mở phòng thu" : "Tạm dừng · Mở phòng thu"}
+              </span>
             </>
           ) : (
             <>
-              <Plus className="w-4 h-4" strokeWidth={2} />
+              <Plus className="w-4 h-4" strokeWidth={2.25} />
               <span>Ghi âm mới</span>
             </>
           )}
         </button>
 
-        {/* FTS5 Live Search */}
+        {/* FTS5 Live Search Pill */}
         <div className="relative">
           <Search
-            className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            strokeWidth={1.75}
+            className="w-3.5 h-3.5 text-[#9BB0E3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            strokeWidth={1.9}
           />
           <input
             ref={searchInputRef}
@@ -224,29 +246,29 @@ export function Sidebar({
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder='Tìm không dấu (vd: "du an")...'
             aria-label="Tìm kiếm ghi chú tiếng Việt không dấu"
-            className="w-full h-8 pl-8 pr-7 rounded-md bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-[12.5px] text-[var(--ink-primary)] hover:border-[var(--border-strong)] focus:border-[var(--accent-primary)] transition-colors duration-150"
+            className="w-full h-9 pl-8.5 pr-12 rounded-xl bg-[#192145]/80 border border-[#6E89CC]/35 text-[12.5px] text-white placeholder:!text-[#9EB0DF] hover:border-[#8CA8EC]/55 focus:border-[#89B0FF] transition-colors duration-150"
           />
           {searchQuery.length > 0 ? (
             <button
               type="button"
               onClick={() => onSearchChange("")}
               aria-label="Xóa từ khóa tìm kiếm"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors duration-150"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#B8C7EE] hover:text-white hover:bg-white/10 transition-colors duration-150"
             >
-              <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <X className="w-3.5 h-3.5" strokeWidth={1.9} />
             </button>
           ) : (
-            <kbd className="hidden sm:inline-block absolute right-2 top-1/2 -translate-y-1/2 font-mono-data text-[10px] text-[var(--ink-muted)] px-1 py-0.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] pointer-events-none">
+            <kbd className="absolute right-2 top-1/2 -translate-y-1/2 font-mono-data text-[10px] text-[#C6D3F5] px-1.5 py-0.5 rounded-md border border-[#7E99DB]/35 bg-[#232F60]/80 pointer-events-none">
               Ctrl K
             </kbd>
           )}
         </div>
 
-        {/* Category Filter Tabs */}
+        {/* Category Filter Pills */}
         <div
           role="tablist"
           aria-label="Lọc theo phân loại"
-          className="grid grid-cols-4 gap-0.5 p-0.5 rounded-md bg-[#E6E2DA]"
+          className="flex items-center justify-between gap-1"
         >
           {CATEGORY_TABS.map((tab) => {
             const active = categoryFilter === tab.id;
@@ -257,10 +279,10 @@ export function Sidebar({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onCategoryFilterChange(tab.id)}
-                className={`py-1 px-1 rounded-[5px] text-[11.5px] font-medium truncate transition-colors duration-150 ${
+                className={`h-7 px-2 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors duration-150 border ${
                   active
-                    ? "bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xs"
-                    : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    ? "bg-[#EFF3FF] text-[#172250] border-white font-semibold shadow-sm"
+                    : "bg-[#1B244B]/70 text-[#CFD9F6] border-[#6B85C7]/30 hover:bg-[#243061]/85 hover:text-white"
                 }`}
               >
                 {tab.label}
@@ -270,29 +292,45 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Session List */}
-      <div className="flex-1 overflow-y-auto px-2 py-2 space-y-1">
+      {/* Session List / Translucent Empty Card */}
+      <div className="relative z-10 flex-1 overflow-y-auto rail-scroll px-3 pt-1 pb-3 space-y-1.5">
         {loading && sessions.length === 0 ? (
-          <div className="space-y-1.5 px-1 py-1" aria-busy="true" aria-label="Đang tải danh sách phiên">
-            {[0, 1, 2, 3].map((item) => (
+          <div
+            className="space-y-2 py-1"
+            aria-busy="true"
+            aria-label="Đang tải danh sách phiên"
+          >
+            {[0, 1, 2].map((item) => (
               <div
                 key={item}
-                className="rounded-md p-2.5 bg-[var(--bg-surface)]/70 border border-[var(--border-hairline)] space-y-2 animate-skeleton"
+                className="rounded-xl p-3 sidebar-glass-card space-y-2 animate-skeleton"
               >
-                <div className="h-3.5 w-4/5 rounded bg-[#DFDCD4]" />
-                <div className="h-2.5 w-1/2 rounded bg-[#E8E4DC]" />
+                <div className="h-3.5 w-4/5 rounded bg-white/15" />
+                <div className="h-2.5 w-1/2 rounded bg-white/10" />
               </div>
             ))}
           </div>
         ) : sessions.length === 0 ? (
-          <div className="px-3 py-8 text-center space-y-2">
-            <p className="text-[13px] font-medium text-[var(--ink-primary)]">
-              {hasActiveFilter ? "Không tìm thấy ghi chú khớp" : "Chưa có phiên ghi âm nào"}
+          <div className="mt-1 rounded-2xl sidebar-glass-card px-4 py-6 text-center space-y-2.5">
+            <div className="mx-auto w-12 h-12 rounded-2xl bg-[#32498D]/45 border border-[#8EB0FF]/35 flex items-center justify-center relative">
+              <FolderOpen
+                className="w-6 h-6 text-[#9BC0FF]"
+                strokeWidth={1.6}
+              />
+              <Sparkles
+                className="w-3.5 h-3.5 text-[#D4E4FF] absolute -top-1 -right-1"
+                strokeWidth={2}
+              />
+            </div>
+            <p className="text-[13.5px] font-semibold text-white">
+              {hasActiveFilter
+                ? "Không tìm thấy ghi chú khớp"
+                : "Chưa có phiên ghi âm nào"}
             </p>
-            <p className="text-[12px] text-[var(--ink-secondary)] leading-relaxed">
+            <p className="text-[12px] text-[#C2CEF0] leading-relaxed">
               {hasActiveFilter
                 ? "Hỗ trợ tìm FTS5 tiếng Việt không dấu theo tiêu đề lẫn nội dung transcript."
-                : "Nhấn \"Ghi âm mới\" để thu cuộc họp hoặc nhập sẵn một file bài giảng."}
+                : 'Nhấn "Ghi âm mới" để thu cuộc họp hoặc nhập sẵn một file bài giảng.'}
             </p>
             {hasActiveFilter ? (
               <button
@@ -301,7 +339,7 @@ export function Sidebar({
                   onSearchChange("");
                   onCategoryFilterChange("all");
                 }}
-                className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[12px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors duration-150"
+                className="mt-1 inline-flex items-center gap-1 px-3 py-1 rounded-full border border-[#8AA7F0]/45 bg-[#2A3973]/80 text-[12px] font-medium text-white hover:bg-[#35488F] transition-colors duration-150"
               >
                 Xóa bộ lọc
               </button>
@@ -319,10 +357,10 @@ export function Sidebar({
                 key={session.id}
                 type="button"
                 onClick={() => onSelectSession(session.id)}
-                className={`w-full text-left px-2.5 py-2 rounded-md border transition-colors duration-150 ${
+                className={`w-full text-left px-3 py-2.5 rounded-xl border transition-all duration-150 backdrop-blur-md ${
                   isSelected
-                    ? "bg-[var(--bg-surface)] border-[var(--border-strong)] shadow-2xs"
-                    : "bg-transparent border-transparent hover:bg-[#E7E3DB]"
+                    ? "bg-[#273774]/92 border-[#8AB0FF]/80 shadow-md"
+                    : "bg-[#151D40]/76 border-[#6D86C7]/24 hover:bg-[#1E2A59]/86 hover:border-[#85A3EB]/45"
                 }`}
               >
                 <div className="flex items-start gap-2">
@@ -336,17 +374,19 @@ export function Sidebar({
                   <span
                     className={`text-[13px] leading-snug line-clamp-2 flex-1 min-w-0 ${
                       isSelected
-                        ? "font-semibold text-[var(--ink-primary)]"
-                        : "font-medium text-[var(--ink-primary)]"
+                        ? "font-semibold text-white"
+                        : "font-medium text-[#EEF3FF]"
                     }`}
                   >
                     {session.title || "Phiên chưa đặt tên"}
                   </span>
                 </div>
 
-                <div className="mt-1.5 pl-4 flex items-center justify-between gap-1.5 text-[11px] text-[var(--ink-secondary)]">
+                <div className="mt-1.5 pl-4 flex items-center justify-between gap-1.5 text-[11px] text-[#B8C6EC]">
                   <div className="flex items-center gap-1.5 min-w-0 truncate tabular-nums-ui">
-                    <span className="truncate">{formatShortDate(session.created_at)}</span>
+                    <span className="truncate">
+                      {formatShortDate(session.created_at)}
+                    </span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono-data shrink-0">
                       {formatDurationBadge(session.duration_sec)}
@@ -355,31 +395,18 @@ export function Sidebar({
 
                   <div className="flex items-center gap-1 shrink-0">
                     {hasFailedChunks ? (
-                      <span
-                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10.5px] font-medium tabular-nums-ui border"
-                        style={{
-                          backgroundColor: "var(--accent-record-tint)",
-                          color: "var(--accent-record)",
-                          borderColor: "var(--accent-record-border)",
-                        }}
-                      >
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10.5px] font-medium tabular-nums-ui border border-[#FF8EA0]/45 bg-[#DF3A52]/25 text-[#FFD2DA]">
                         <AlertCircle className="w-2.5 h-2.5" strokeWidth={2} />
                         {session.failed_chunks} lỗi
                       </span>
                     ) : isProcessing && session.total_chunks > 0 ? (
-                      <span
-                        className="px-1.5 py-0.5 rounded text-[10.5px] font-mono-data border"
-                        style={{
-                          backgroundColor: "var(--accent-warn-tint)",
-                          color: "var(--accent-warn)",
-                          borderColor: "var(--accent-warn-border)",
-                        }}
-                      >
+                      <span className="px-1.5 py-0.5 rounded-full text-[10.5px] font-mono-data border border-[#FBBF24]/45 bg-[#F59E0B]/22 text-[#FDE68A]">
                         {session.completed_chunks}/{session.total_chunks}
                       </span>
                     ) : (
-                      <span className="text-[10.5px] text-[var(--ink-muted)]">
-                        {CATEGORY_SHORT_LABEL[session.category] ?? session.category}
+                      <span className="text-[10.5px] text-[#9FB0DC]">
+                        {CATEGORY_SHORT_LABEL[session.category] ??
+                          session.category}
                       </span>
                     )}
                   </div>
@@ -390,36 +417,36 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Bottom Settings & API Status */}
-      <div className="p-2.5 border-t border-[var(--border-hairline)]">
+      {/* Bottom Frosted Settings & API Pill */}
+      <div className="relative z-10 p-3 pt-2">
         <button
           type="button"
           onClick={onSelectSettings}
-          className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md border text-[12.5px] transition-colors duration-150 ${
+          className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-[12.5px] backdrop-blur-md transition-all duration-150 ${
             activeView === "settings"
-              ? "bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--ink-primary)] font-medium"
-              : "bg-transparent border-transparent text-[var(--ink-primary)] hover:bg-[#E7E3DB]"
+              ? "bg-[#293A78]/92 border-[#8EB2FF]/80 text-white font-semibold shadow-md"
+              : "bg-[#151D3E]/85 border-[#7A96DA]/30 text-[#EFF4FF] hover:bg-[#1E2A57]/90 hover:border-[#93B0F2]/55"
           }`}
         >
           <span className="flex items-center gap-2 min-w-0">
             <Settings
-              className="w-4 h-4 shrink-0 text-[var(--ink-secondary)]"
-              strokeWidth={1.75}
+              className="w-4 h-4 shrink-0 text-[#B8CAFA]"
+              strokeWidth={1.8}
             />
-            <span className="truncate">Cài đặt & API</span>
+            <span className="truncate font-medium">Cài đặt & API</span>
           </span>
 
           <span
-            className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded text-[11px] font-medium shrink-0"
+            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0"
             style={
               apiKeyStatus.configured
                 ? {
-                    backgroundColor: "var(--accent-success-tint)",
-                    color: "var(--accent-success)",
+                    backgroundColor: "rgba(52, 211, 153, 0.16)",
+                    color: "#7BF0C3",
                   }
                 : {
-                    backgroundColor: "var(--accent-warn-tint)",
-                    color: "var(--accent-warn)",
+                    backgroundColor: "rgba(251, 191, 36, 0.18)",
+                    color: "#FDE08D",
                   }
             }
           >
@@ -427,8 +454,8 @@ export function Sidebar({
               className="w-1.5 h-1.5 rounded-full"
               style={{
                 backgroundColor: apiKeyStatus.configured
-                  ? "var(--accent-success)"
-                  : "var(--accent-warn)",
+                  ? "#34D399"
+                  : "#FBBF24",
               }}
             />
             {apiKeyStatus.configured ? "Sẵn sàng" : "Chưa có key"}
