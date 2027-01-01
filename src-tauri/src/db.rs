@@ -1026,7 +1026,8 @@ mod tests {
         assert_eq!(folder.name, "Môn Toán");
         assert_eq!(folder.session_count, 0);
 
-        let moved = db.move_sessions_to_folder(&["s-1".to_string(), "s-2".to_string()], Some("f-math"))?;
+        let moved =
+            db.move_sessions_to_folder(&["s-1".to_string(), "s-2".to_string()], Some("f-math"))?;
         assert_eq!(moved, 2);
 
         let folders = db.list_folders()?;
@@ -1039,7 +1040,10 @@ mod tests {
 
         // Move one back to ungrouped.
         db.move_sessions_to_folder(&["s-2".to_string()], None)?;
-        assert_eq!(db.get_session("s-1")?.unwrap().folder_id.as_deref(), Some("f-math"));
+        assert_eq!(
+            db.get_session("s-1")?.unwrap().folder_id.as_deref(),
+            Some("f-math")
+        );
         assert!(db.get_session("s-2")?.unwrap().folder_id.is_none());
 
         // Deleting the folder must preserve s-1 and clear its folder_id.

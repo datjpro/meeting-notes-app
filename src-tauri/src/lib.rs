@@ -1053,7 +1053,10 @@ fn get_settings(state: State<'_, AppState>) -> AppSettings {
 }
 
 #[tauri::command]
-fn save_settings(state: State<'_, AppState>, mut settings: AppSettings) -> Result<AppSettings, String> {
+fn save_settings(
+    state: State<'_, AppState>,
+    mut settings: AppSettings,
+) -> Result<AppSettings, String> {
     settings.glass_opacity = settings.glass_opacity.clamp(30, 92);
     settings.bg_overlay_opacity = settings.bg_overlay_opacity.clamp(0, 60);
     if !settings.vault_dir.trim().is_empty() {
@@ -1163,8 +1166,7 @@ fn set_custom_theme_image(
     }
 
     let theme_dir = state.app_data_dir.join("theme");
-    fs::create_dir_all(&theme_dir)
-        .map_err(|e| format!("Không thể tạo thư mục giao diện: {e}"))?;
+    fs::create_dir_all(&theme_dir).map_err(|e| format!("Không thể tạo thư mục giao diện: {e}"))?;
     clear_slot_files(&theme_dir, slot_name);
 
     let dest = theme_dir.join(format!("{slot_name}.{ext}"));
@@ -1397,7 +1399,8 @@ pub fn run() {
                     let is_visible = emitter_handle
                         .get_webview_window("main")
                         .map(|win| {
-                            win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false)
+                            win.is_visible().unwrap_or(false)
+                                && !win.is_minimized().unwrap_or(false)
                         })
                         .unwrap_or(false);
                     if is_visible {
